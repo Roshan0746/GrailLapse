@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.roshan.graillapse.engine.SessionSummary
+import com.roshan.graillapse.engine.SkySnapshot
+import com.roshan.graillapse.ui.components.SkyBrainHubCard
 import com.roshan.graillapse.ui.components.bouncyClick
 import java.util.Locale
 
@@ -67,6 +69,8 @@ fun LaunchHubScreen(
     onOpenProjects: () -> Unit,
     onOpenRemote: () -> Unit = {},
     remoteActive: Boolean = false,
+    skySnapshot: SkySnapshot? = null,
+    onOpenSkyTimeline: () -> Unit = {},
     onQuickExportRecent: (SessionSummary) -> Unit
 ) {
     var entered by remember { mutableStateOf(false) }
@@ -97,6 +101,13 @@ fun LaunchHubScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             HubHeader(projectCount = sessions.size, freeGbText = freeGbText)
+
+            if (skySnapshot != null) {
+                SkyBrainHubCard(
+                    snapshot = skySnapshot,
+                    onClick = onOpenSkyTimeline
+                )
+            }
 
             CaptureDeckCard(
                 alpha = card1Alpha,
@@ -177,7 +188,7 @@ private fun HubHeader(projectCount: Int, freeGbText: String) {
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Text(
-                text = "v5.3.0",
+                text = "v5.4.0",
                 style = TextStyle(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,

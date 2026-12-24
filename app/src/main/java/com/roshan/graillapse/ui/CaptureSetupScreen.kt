@@ -107,10 +107,12 @@ import com.roshan.graillapse.engine.ExposureFormat
 import com.roshan.graillapse.engine.LapsePreset
 import com.roshan.graillapse.engine.PresetLibrary
 import com.roshan.graillapse.engine.SessionConfig
+import com.roshan.graillapse.engine.SkySnapshot
 import com.roshan.graillapse.engine.ShutterStops
 import com.roshan.graillapse.engine.ThermalStateLevel
 import com.roshan.graillapse.ui.components.OledStealthOverlay
 import com.roshan.graillapse.ui.components.SmoothTickRuler
+import com.roshan.graillapse.ui.components.CameraSkyPhasePill
 import com.roshan.graillapse.ui.components.bouncyClick
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GrailColors
@@ -177,6 +179,8 @@ fun CaptureSetupScreen(
     onCaptureTestPreview: suspend () -> ByteArray? = { null },
     onSetAutoFocus: (Boolean) -> Unit = {},
     onTapToFocus: (Float, Float) -> Unit = { _, _ -> },
+    skySnapshot: SkySnapshot? = null,
+    onOpenSkyTimeline: () -> Unit = {},
     onStartCapture: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1151,6 +1155,17 @@ fun CaptureSetupScreen(
             // Test Preview Flash
             if (flashAlpha > 0.01f) {
                 Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
+            }
+
+            // Sky Brain Live Phase Pill + 10s auto-minimizing Next-Event Mini-Log
+            if (skySnapshot != null && !(focusZoomActive && loupePlaced && activeCamTab == CameraParamTab.FOCUS)) {
+                CameraSkyPhasePill(
+                    snapshot = skySnapshot,
+                    onOpenTimeline = onOpenSkyTimeline,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 10.dp, start = 10.dp)
+                )
             }
 
             // Floating 5x / 10x Focus Zoom Loupe (TopStart inside Viewfinder — ZERO overlap!)

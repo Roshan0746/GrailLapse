@@ -1,5 +1,10 @@
 package com.roshan.graillapse.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -169,19 +174,25 @@ fun ExportStudioScreen(
             onScrubChange = { scrubIndex = it }
         )
 
-        if (activeTab == ExportStudioTab.VIDEO) {
-            VideoExportTab(
-                settings = settings,
-                fgFrameCount = fgFrameCount,
-                onUpdateSettings = onUpdateSettings
-            )
-        } else {
-            StarTrailExportTab(
-                settings = settings,
-                frameCount = frameFiles.size,
-                fgFrameCount = fgFrameCount,
-                onUpdateSettings = onUpdateSettings
-            )
+        AnimatedContent(
+            targetState = activeTab,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            label = "exportTabAnim"
+        ) { tab ->
+            if (tab == ExportStudioTab.VIDEO) {
+                VideoExportTab(
+                    settings = settings,
+                    fgFrameCount = fgFrameCount,
+                    onUpdateSettings = onUpdateSettings
+                )
+            } else {
+                StarTrailExportTab(
+                    settings = settings,
+                    frameCount = frameFiles.size,
+                    fgFrameCount = fgFrameCount,
+                    onUpdateSettings = onUpdateSettings
+                )
+            }
         }
 
         ExportStatusBlock(

@@ -59,6 +59,7 @@ import com.roshan.graillapse.engine.RuntimeState
 import com.roshan.graillapse.engine.SessionConfig
 import com.roshan.graillapse.engine.SessionStore
 import com.roshan.graillapse.engine.SessionSummary
+import com.roshan.graillapse.engine.SolarEphemeris
 import com.roshan.graillapse.engine.TentRemoteServer
 import com.roshan.graillapse.engine.ThermalGuard
 import com.roshan.graillapse.engine.ZeroDriftScheduler
@@ -72,6 +73,7 @@ import com.roshan.graillapse.ui.ExportStudioScreen
 import com.roshan.graillapse.ui.LaunchHubScreen
 import com.roshan.graillapse.ui.RemoteConnectScreen
 import com.roshan.graillapse.ui.SessionsLibraryScreen
+import com.roshan.graillapse.ui.SkyTimelineScreen
 import com.roshan.graillapse.ui.SplashScreen
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GrailColors
@@ -92,6 +94,7 @@ private sealed interface ScreenRoute {
     data object ActiveCapture : ScreenRoute
     data object RemoteConnect : ScreenRoute
     data object Library : ScreenRoute
+    data object SkyTimeline : ScreenRoute
     data class ExportStudio(val session: SessionSummary) : ScreenRoute
 }
 
@@ -236,6 +239,13 @@ private fun GrailLapseRoot(
 
     var runtimeState by remember { mutableStateOf(RuntimeState()) }
     var sessions by remember { mutableStateOf(sessionStore.listSessions()) }
+    var skySnapshot by remember { mutableStateOf(SolarEphemeris.computeNow(activity)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            skySnapshot = SolarEphemeris.computeNow(activity)
+        }
+    }
 
     var exportSettings by remember { mutableStateOf(ExportSettings()) }
     var exportProgress by remember { mutableStateOf(ExportProgress()) }
@@ -279,6 +289,7 @@ private fun GrailLapseRoot(
             is ScreenRoute.RemoteConnect -> route = ScreenRoute.Hub
             is ScreenRoute.Setup -> route = ScreenRoute.Hub
             is ScreenRoute.Library -> route = ScreenRoute.Hub
+            is ScreenRoute.SkyTimeline -> route = ScreenRoute.Hub
             is ScreenRoute.ActiveCapture -> {
                 isCapturingFlag = false
                 captureJob?.cancel()
@@ -735,6 +746,11 @@ private fun GrailLapseRoot(
                         route = ScreenRoute.RemoteConnect
                     },
                     remoteActive = remoteUrl != null,
+                    skySnapshot = skySnapshot,
+                    onOpenSkyTimeline = {
+                        skySnapshot = SolarEphemeris.computeNow(activity)
+                        route = ScreenRoute.SkyTimeline
+                    },
                     onQuickExportRecent = { latest ->
                         exportProgress = ExportProgress()
                         route = ScreenRoute.ExportStudio(latest)
@@ -847,6 +863,11 @@ private fun GrailLapseRoot(
                     },
                     onSetAutoFocus = { enabled -> cameraController.setAutoFocus(enabled) },
                     onTapToFocus = { nx, ny -> cameraController.triggerTapToFocus(nx, ny) },
+                    skySnapshot = skySnapshot,
+                    onOpenSkyTimeline = {
+                        skySnapshot = SolarEphemeris.computeNow(activity)
+                        route = ScreenRoute.SkyTimeline
+                    },
                     onStartCapture = {
                         cameraController.setAutoExposure(false)
                         val fresh = config.copy(
@@ -893,6 +914,13 @@ private fun GrailLapseRoot(
                         sessions = sessionStore.listSessions()
                         route = ScreenRoute.Library
                     }
+                )
+            }
+
+            is ScreenRoute.SkyTimeline -> {
+                SkyTimelineScreen(
+                    snapshot = skySnapshot,
+                    onBack = { route = ScreenRoute.Hub }
                 )
             }
 

@@ -19,7 +19,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
  */
 fun Modifier.bouncyClick(
     enabled: Boolean = true,
-    pressedScale: Float = 0.89f,
+    pressedScale: Float = 0.94f,
     haptic: Boolean = true,
     onClick: () -> Unit
 ): Modifier = composed {
