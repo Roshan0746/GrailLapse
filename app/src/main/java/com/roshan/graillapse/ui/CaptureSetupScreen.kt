@@ -113,6 +113,8 @@ import com.roshan.graillapse.engine.ThermalStateLevel
 import com.roshan.graillapse.ui.components.OledStealthOverlay
 import com.roshan.graillapse.ui.components.SmoothTickRuler
 import com.roshan.graillapse.ui.components.CameraSkyPhasePill
+import com.roshan.graillapse.ui.components.DirectFramesInputDialog
+import com.roshan.graillapse.ui.components.FramesControlRow
 import com.roshan.graillapse.ui.components.bouncyClick
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GrailColors
@@ -216,6 +218,8 @@ fun CaptureSetupScreen(
         }
     }
     var presetsOpen by remember { mutableStateOf(false) }
+    var framesDialogOpen by remember { mutableStateOf(false) }
+    var lastFixedShots by remember { mutableIntStateOf(if (config.targetShots > 0) config.targetShots else 300) }
     val scope = rememberCoroutineScope()
     var testPreviewOpen by remember { mutableStateOf(false) }
     var testPreviewLoading by remember { mutableStateOf(false) }
@@ -445,6 +449,19 @@ fun CaptureSetupScreen(
         }
     }
 
+    if (framesDialogOpen) {
+        DirectFramesInputDialog(
+            initialShots = config.targetShots,
+            safeIntervalSec = safeIntervalSec,
+            onDismiss = { framesDialogOpen = false },
+            onConfirmShots = { chosen ->
+                if (chosen > 0) lastFixedShots = chosen
+                onUpdateConfig(config.copy(targetShots = chosen))
+                framesDialogOpen = false
+            }
+        )
+    }
+
     val toggleOrientation = {
         activity?.requestedOrientation = if (isLandscape) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -548,17 +565,14 @@ fun CaptureSetupScreen(
                     onUpdateConfig(config.copy(intervalMs = nextMs))
                 }
             )
-            StepperRow(
-                label = "FRAMES",
-                valueText = if (config.targetShots > 0) "${config.targetShots} shots" else "∞ Unlimited",
-                onMinus = {
-                    val next = if (config.targetShots <= 30) 0 else config.targetShots - 30
+            FramesControlRow(
+                targetShots = config.targetShots,
+                lastFixedShots = lastFixedShots,
+                onChangeShots = { next ->
+                    if (next > 0) lastFixedShots = next
                     onUpdateConfig(config.copy(targetShots = next))
                 },
-                onPlus = {
-                    val next = (config.targetShots + 30).coerceAtMost(2400)
-                    onUpdateConfig(config.copy(targetShots = next))
-                }
+                onOpenDirectInput = { framesDialogOpen = true }
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -624,7 +638,7 @@ fun CaptureSetupScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Finishes ~$estFinishClock • Safe Int ${String.format(Locale.US, "%.1fs", safeIntervalSec)}",
+                    text = if (config.targetShots > 0) "Finishes ~$estFinishClock • Safe Int ${String.format(Locale.US, "%.1fs", safeIntervalSec)}" else "Runs until STOP • Safe 5% / 500MB",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.5.sp,
                     color = Color.White.copy(alpha = 0.68f)
