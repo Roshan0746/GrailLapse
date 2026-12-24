@@ -1,0 +1,386 @@
+package com.roshan.graillapse.studio
+
+import android.graphics.Bitmap
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLContext
+import android.opengl.EGLDisplay
+import android.opengl.EGLExt
+import android.opengl.EGLSurface
+import android.opengl.GLES30
+import android.opengl.GLUtils
+import android.view.Surface
+import com.roshan.graillapse.engine.AspectPreset
+import com.roshan.graillapse.engine.ExportSettings
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.pow
+
+/**
+ * OpenGL ES 3.0 offscreen EGL pipeline bound directly to a MediaCodec input Surface.
+ * Features:
+ * - Frame blending / motion blur trails (Velocity Lapse style, adjustable 0..0.92)
+ * - Exposure / deflicker gain
+ * - Contrast, warmth / WB, subtle sharpen, vignette
+ * - Aspect crop (16:9 / 9:16 / Original) + smooth Ken Burns zoom
+ */
+class GlRendererPipeline(
+    private val inputSurface: Surface,
+    private val outputWidth: Int,
+    private val outputHeight: Int
+) {
+    private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
+    private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
+    private var eglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
+
+    private var gradeProgram: Int = 0
+    private var blendProgram: Int = 0
+
+    private var quadVbo: Int = 0
+    private var quadVao: Int = 0
+
+    private var texCurrent: Int = 0
+    private var texTrailA: Int = 0
+    private var texTrailB: Int = 0
+    private var fboTrailA: Int = 0
+    private var fboTrailB: Int = 0
+    private var useAAsPrev: Boolean = true
+    private var hasTrailSeed: Boolean = false
+
+    private val vertexData = floatArrayOf(
+        // x, y, u, v
+        -1f, -1f, 0f, 1f,
+         1f, -1f, 1f, 1f,
+        -1f,  1f, 0f, 0f,
+         1f,  1f, 1f, 0f
+    )
+
+    init {
+        initEgl()
+        initGlResources()
+    }
+
+    private fun initEgl() {
+        eglDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        check(eglDisplay != EGL14.EGL_NO_DISPLAY) { "Unable to get EGL14 display" }
+
+        val version = IntArray(2)
+        check(EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) { "Unable to init EGL14" }
+
+        val attribList = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8,
+            EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+            EGLExt.EGL_RECORDABLE_ANDROID, 1,
+            EGL14.EGL_NONE
+        )
+
+        val configs = arrayOfNulls<EGLConfig>(1)
+        val numConfigs = IntArray(1)
+        check(
+            EGL14.eglChooseConfig(eglDisplay, attribList, 0, configs, 0, 1, numConfigs, 0) &&
+                numConfigs[0] > 0 && configs[0] != null
+        ) { "Unable to find RGB8888 GLES3 EGLConfig" }
+
+        val contextAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
+        eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
+        check(eglContext != EGL14.EGL_NO_CONTEXT) { "Failed to create EGL3 context" }
+
+        val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
+        eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, configs[0], inputSurface, surfaceAttribs, 0)
+        check(eglSurface != EGL14.EGL_NO_SURFACE) { "Failed to create EGL window surface" }
+
+        check(EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) { "eglMakeCurrent failed" }
+    }
+
+    private fun initGlResources() {
+        val vboBuffer: FloatBuffer = ByteBuffer.allocateDirect(vertexData.size * 4)
+            .order(ByteOrder.nativeOrder())
+            .asFloatBuffer()
+            .apply {
+                put(vertexData)
+                position(0)
+            }
+
+        val vaoArr = IntArray(1)
+        val vboArr = IntArray(1)
+        GLES30.glGenVertexArrays(1, vaoArr, 0)
+        GLES30.glGenBuffers(1, vboArr, 0)
+        quadVao = vaoArr[0]
+        quadVbo = vboArr[0]
+
+        GLES30.glBindVertexArray(quadVao)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quadVbo)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, vertexData.size * 4, vboBuffer, GLES30.GL_STATIC_DRAW)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 16, 0)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(1, 2, GLES30.GL_FLOAT, false, 16, 8)
+        GLES30.glBindVertexArray(0)
+
+        blendProgram = createProgram(VERTEX_SHADER, BLEND_FRAGMENT_SHADER)
+        gradeProgram = createProgram(VERTEX_SHADER, GRADE_FRAGMENT_SHADER)
+
+        texCurrent = createTexture(outputWidth, outputHeight, allocate = false)
+        texTrailA = createTexture(outputWidth, outputHeight, allocate = true)
+        texTrailB = createTexture(outputWidth, outputHeight, allocate = true)
+        fboTrailA = createFbo(texTrailA)
+        fboTrailB = createFbo(texTrailB)
+    }
+
+    /**
+     * Uploads [bitmap], blends it into the Velocity Lapse-style motion-blur trail buffer,
+     * runs deflicker + color grade + crop + Ken Burns shader, and swaps to the encoder surface.
+     */
+    fun renderFrame(
+        bitmap: Bitmap,
+        deflickerEv: Float,
+        settings: ExportSettings,
+        normalizedProgress: Float,
+        presentationTimeNs: Long
+    ) {
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texCurrent)
+        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
+
+        val srcAspect = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()
+        val dstAspect = outputWidth.toFloat() / outputHeight.coerceAtLeast(1).toFloat()
+
+        // Step 1: Motion-blur / frame-blending accumulation pass into ping-pong FBO
+        val prevTex = if (useAAsPrev) texTrailA else texTrailB
+        val targetFbo = if (useAAsPrev) fboTrailB else fboTrailA
+        val targetTex = if (useAAsPrev) texTrailB else texTrailA
+
+        val trailWeight = if (!hasTrailSeed) 0f else settings.motionBlurTrail.coerceIn(0f, 0.92f)
+        hasTrailSeed = true
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
+        GLES30.glViewport(0, 0, outputWidth, outputHeight)
+        GLES30.glUseProgram(blendProgram)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texCurrent)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(blendProgram, "uCurrent"), 0)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE1)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, prevTex)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(blendProgram, "uPrevious"), 1)
+
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(blendProgram, "uTrailWeight"), trailWeight)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(blendProgram, "uStarTrailMode"), if (settings.starTrailLightenBlend) 1 else 0)
+
+        GLES30.glBindVertexArray(quadVao)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+
+        // Step 2: Color grade, deflicker gain, sharpen, vignette, aspect crop + Ken Burns to encoder surface
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, outputWidth, outputHeight)
+        GLES30.glUseProgram(gradeProgram)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, targetTex)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(gradeProgram, "uTex"), 0)
+
+        val totalGain = 2.0.pow((deflickerEv + settings.exposureTrimEv).toDouble()).toFloat()
+        val cropScaleX: Float
+        val cropScaleY: Float
+        if (settings.aspectPreset == AspectPreset.ORIGINAL) {
+            cropScaleX = 1f
+            cropScaleY = 1f
+        } else if (srcAspect > dstAspect) {
+            cropScaleX = dstAspect / srcAspect
+            cropScaleY = 1f
+        } else {
+            cropScaleX = 1f
+            cropScaleY = srcAspect / dstAspect
+        }
+
+        val kbZoom = 1f + (settings.kenBurnsZoom.coerceIn(0f, 0.2f) * normalizedProgress)
+
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(gradeProgram, "uGain"), totalGain)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(gradeProgram, "uContrast"), settings.contrast.coerceIn(0.6f, 1.6f))
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(gradeProgram, "uWarmth"), settings.warmth.coerceIn(-0.4f, 0.4f))
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(gradeProgram, "uSharpen"), settings.sharpen.coerceIn(0f, 0.8f))
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(gradeProgram, "uVignette"), settings.vignette.coerceIn(0f, 0.7f))
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(gradeProgram, "uTexel"), 1f / outputWidth, 1f / outputHeight)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(gradeProgram, "uUvScale"), cropScaleX / kbZoom, cropScaleY / kbZoom)
+
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glBindVertexArray(0)
+
+        EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeNs)
+        EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+
+        useAAsPrev = !useAAsPrev
+    }
+
+    fun release() {
+        runCatching {
+            if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                GLES30.glDeleteTextures(3, intArrayOf(texCurrent, texTrailA, texTrailB), 0)
+                GLES30.glDeleteFramebuffers(2, intArrayOf(fboTrailA, fboTrailB), 0)
+                GLES30.glDeleteBuffers(1, intArrayOf(quadVbo), 0)
+                GLES30.glDeleteVertexArrays(1, intArrayOf(quadVao), 0)
+                GLES30.glDeleteProgram(blendProgram)
+                GLES30.glDeleteProgram(gradeProgram)
+
+                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                EGL14.eglDestroySurface(eglDisplay, eglSurface)
+                EGL14.eglDestroyContext(eglDisplay, eglContext)
+                EGL14.eglTerminate(eglDisplay)
+            }
+        }
+        eglDisplay = EGL14.EGL_NO_DISPLAY
+        eglContext = EGL14.EGL_NO_CONTEXT
+        eglSurface = EGL14.EGL_NO_SURFACE
+    }
+
+    private fun createTexture(w: Int, h: Int, allocate: Boolean): Int {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val id = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        if (allocate) {
+            GLES30.glTexImage2D(
+                GLES30.GL_TEXTURE_2D,
+                0,
+                GLES30.GL_RGBA,
+                w,
+                h,
+                0,
+                GLES30.GL_RGBA,
+                GLES30.GL_UNSIGNED_BYTE,
+                null
+            )
+        }
+        return id
+    }
+
+    private fun createFbo(texId: Int): Int {
+        val ids = IntArray(1)
+        GLES30.glGenFramebuffers(1, ids, 0)
+        val fbo = ids[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo)
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER,
+            GLES30.GL_COLOR_ATTACHMENT0,
+            GLES30.GL_TEXTURE_2D,
+            texId,
+            0
+        )
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        return fbo
+    }
+
+    private fun createProgram(vsCode: String, fsCode: String): Int {
+        val vs = compileShader(GLES30.GL_VERTEX_SHADER, vsCode)
+        val fs = compileShader(GLES30.GL_FRAGMENT_SHADER, fsCode)
+        val program = GLES30.glCreateProgram()
+        GLES30.glAttachShader(program, vs)
+        GLES30.glAttachShader(program, fs)
+        GLES30.glLinkProgram(program)
+        val status = IntArray(1)
+        GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, status, 0)
+        check(status[0] != 0) { "GL link error: ${GLES30.glGetProgramInfoLog(program)}" }
+        GLES30.glDeleteShader(vs)
+        GLES30.glDeleteShader(fs)
+        return program
+    }
+
+    private fun compileShader(type: Int, code: String): Int {
+        val shader = GLES30.glCreateShader(type)
+        GLES30.glShaderSource(shader, code)
+        GLES30.glCompileShader(shader)
+        val status = IntArray(1)
+        GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, status, 0)
+        check(status[0] != 0) { "GL compile error: ${GLES30.glGetShaderInfoLog(shader)}" }
+        return shader
+    }
+
+    companion object {
+        private const val VERTEX_SHADER = """#version 300 es
+            layout(location = 0) in vec2 aPos;
+            layout(location = 1) in vec2 aUv;
+            out vec2 vUv;
+            void main() {
+                vUv = aUv;
+                gl_Position = vec4(aPos, 0.0, 1.0);
+            }
+        """
+
+        private const val BLEND_FRAGMENT_SHADER = """#version 300 es
+            precision mediump float;
+            in vec2 vUv;
+            uniform sampler2D uCurrent;
+            uniform sampler2D uPrevious;
+            uniform float uTrailWeight;
+            uniform int uStarTrailMode;
+            out vec4 fragColor;
+            void main() {
+                vec3 cur = texture(uCurrent, vUv).rgb;
+                vec3 prev = texture(uPrevious, vec2(vUv.x, 1.0 - vUv.y)).rgb;
+                vec3 blended;
+                if (uStarTrailMode == 1) {
+                    // max() Lighten stack for continuous Milky Way star trails & light streaks
+                    blended = max(cur, prev * max(uTrailWeight, 0.88));
+                } else {
+                    blended = mix(cur, prev, uTrailWeight);
+                }
+                fragColor = vec4(blended, 1.0);
+            }
+        """
+
+        private const val GRADE_FRAGMENT_SHADER = """#version 300 es
+            precision mediump float;
+            in vec2 vUv;
+            uniform sampler2D uTex;
+            uniform float uGain;
+            uniform float uContrast;
+            uniform float uWarmth;
+            uniform float uSharpen;
+            uniform float uVignette;
+            uniform vec2 uTexel;
+            uniform vec2 uUvScale;
+            out vec4 fragColor;
+            void main() {
+                vec2 centered = (vUv - 0.5) * uUvScale + 0.5;
+                vec2 uv = vec2(centered.x, 1.0 - centered.y);
+                vec3 c = texture(uTex, uv).rgb;
+
+                if (uSharpen > 0.01) {
+                    vec3 n = texture(uTex, uv + vec2(0.0, uTexel.y)).rgb;
+                    vec3 s = texture(uTex, uv - vec2(0.0, uTexel.y)).rgb;
+                    vec3 e = texture(uTex, uv + vec2(uTexel.x, 0.0)).rgb;
+                    vec3 w = texture(uTex, uv - vec2(uTexel.x, 0.0)).rgb;
+                    vec3 blur = (n + s + e + w) * 0.25;
+                    c = c + (c - blur) * uSharpen;
+                }
+
+                // Exposure / deflicker gain
+                c *= uGain;
+
+                // Subtle contrast curve around mid-grey
+                c = (c - 0.5) * uContrast + 0.5;
+
+                // Warmth / white balance shift
+                c.r += uWarmth * 0.14;
+                c.b -= uWarmth * 0.14;
+
+                // Smooth cinema vignette
+                if (uVignette > 0.01) {
+                    float dist = distance(vUv, vec2(0.5, 0.5));
+                    float vig = smoothstep(0.38, 0.90, dist);
+                    c *= (1.0 - vig * uVignette);
+                }
+
+                fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+            }
+        """
+    }
+}

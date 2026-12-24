@@ -1,0 +1,266 @@
+package com.roshan.graillapse.studio
+
+import android.content.ContentValues
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.roshan.graillapse.engine.AspectPreset
+import com.roshan.graillapse.engine.ExportProgress
+import com.roshan.graillapse.engine.ExportSettings
+import com.roshan.graillapse.engine.SessionStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToInt
+
+/**
+ * Hardware-accelerated MediaCodec (H.264 / HEVC) + MediaMuxer MP4 exporter
+ * delivering smooth 24 / 30 / 60 fps output saved directly to MediaStore Movies/GrailLapse.
+ */
+object VideoExporter60 {
+
+    suspend fun exportSession(
+        context: Context,
+        store: SessionStore,
+        sessionId: String,
+        settings: ExportSettings,
+        onProgress: (ExportProgress) -> Unit
+    ): ExportProgress = withContext(Dispatchers.Default) {
+        val frames = store.listFrames(sessionId)
+        if (frames.isEmpty()) {
+            return@withContext ExportProgress(
+                running = false,
+                errorMessage = "No frames found in this session."
+            )
+        }
+
+        val (srcW, srcH) = FrameStreamDecoder.decodeDimensions(frames.first())
+        val (outW, outH) = resolveOutputSize(srcW, srcH, settings)
+
+        val telemetry = store.readTelemetry(sessionId)
+        val deflickerEvs = DeflickerAnalyzer.computeEvCorrections(
+            telemetry = telemetry,
+            frameCount = frames.size,
+            strength = settings.deflickerStrength
+        )
+
+        val outputCount = frames.size
+        val frameMap = SpeedRampCurve.buildFrameMap(
+            sourceCount = frames.size,
+            outputFrames = outputCount,
+            rampType = settings.speedRampType,
+            customStartSpeed = settings.customStartSpeed,
+            customMidSpeed = settings.customMidSpeed,
+            customEndSpeed = settings.customEndSpeed
+        )
+
+        val tempFile = File(context.cacheDir, "graillapse_export_${System.currentTimeMillis()}.mp4")
+        var codec: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        var gl: GlRendererPipeline? = null
+        var muxerStarted = false
+        var trackIndex = -1
+
+        try {
+            val mime = settings.codec.mimeType
+            val format = MediaFormat.createVideoFormat(mime, outW, outH).apply {
+                setInteger(
+                    MediaFormat.KEY_COLOR_FORMAT,
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+                )
+                setInteger(MediaFormat.KEY_BIT_RATE, settings.bitrateMbps.coerceIn(8, 80) * 1_000_000)
+                setInteger(MediaFormat.KEY_FRAME_RATE, settings.fps)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            }
+
+            codec = MediaCodec.createEncoderByType(mime)
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val inputSurface = codec.createInputSurface()
+            codec.start()
+
+            muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            gl = GlRendererPipeline(inputSurface, outW, outH)
+
+            val bufferInfo = MediaCodec.BufferInfo()
+            val frameDurationNs = 1_000_000_000L / settings.fps.coerceAtLeast(1)
+
+            fun drainEncoder(endOfStream: Boolean) {
+                if (endOfStream) codec?.signalEndOfInputStream()
+                val enc = codec ?: return
+                val mx = muxer ?: return
+                while (true) {
+                    val outIdx = enc.dequeueOutputBuffer(bufferInfo, if (endOfStream) 10_000L else 0L)
+                    when {
+                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                            if (!endOfStream) break
+                        }
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            check(!muxerStarted) { "Format changed twice" }
+                            trackIndex = mx.addTrack(enc.outputFormat)
+                            mx.start()
+                            muxerStarted = true
+                        }
+                        outIdx >= 0 -> {
+                            val data = enc.getOutputBuffer(outIdx) ?: continue
+                            if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                                bufferInfo.size = 0
+                            }
+                            if (bufferInfo.size > 0 && muxerStarted) {
+                                data.position(bufferInfo.offset)
+                                data.limit(bufferInfo.offset + bufferInfo.size)
+                                mx.writeSampleData(trackIndex, data, bufferInfo)
+                            }
+                            enc.releaseOutputBuffer(outIdx, false)
+                            if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                        }
+                    }
+                }
+            }
+
+            var lastDecodedIdx = -1
+            var lastBitmap: android.graphics.Bitmap? = null
+
+            for (i in 0 until outputCount) {
+                // Periodic GC hint keeps RAM flat across 10,000-frame overnight merges
+                if (i > 0 && i % 250 == 0) {
+                    System.gc()
+                }
+                coroutineContext.ensureActive()
+                val srcIdx = frameMap[i].roundToInt().coerceIn(0, frames.lastIndex)
+                if (srcIdx != lastDecodedIdx || lastBitmap == null) {
+                    lastBitmap?.recycle()
+                    lastBitmap = FrameStreamDecoder.decodeForTarget(frames[srcIdx], outW, outH)
+                    lastDecodedIdx = srcIdx
+                }
+                val bmp = lastBitmap ?: continue
+
+                val ptsNs = i * frameDurationNs
+                val progressFrac = if (outputCount > 1) i.toFloat() / (outputCount - 1) else 0f
+                gl.renderFrame(
+                    bitmap = bmp,
+                    deflickerEv = deflickerEvs.getOrElse(srcIdx) { 0f },
+                    settings = settings,
+                    normalizedProgress = progressFrac,
+                    presentationTimeNs = ptsNs
+                )
+                drainEncoder(endOfStream = false)
+
+                if (i % 3 == 0 || i == outputCount - 1) {
+                    onProgress(
+                        ExportProgress(
+                            running = true,
+                            currentOutputFrame = i + 1,
+                            totalOutputFrames = outputCount,
+                            statusText = "Rendering ${settings.fps}fps ${settings.resolution.label} (${settings.codec.label})…"
+                        )
+                    )
+                }
+            }
+
+            lastBitmap?.recycle()
+            drainEncoder(endOfStream = true)
+
+            gl.release()
+            gl = null
+            codec.stop()
+            codec.release()
+            codec = null
+            if (muxerStarted) muxer.stop()
+            muxer.release()
+            muxer = null
+
+            val savedUri = publishToGallery(context, tempFile, sessionId, settings.fps)
+            tempFile.delete()
+
+            ExportProgress(
+                running = false,
+                completed = true,
+                currentOutputFrame = outputCount,
+                totalOutputFrames = outputCount,
+                statusText = "Saved to Gallery → Movies/GrailLapse",
+                outputUriString = savedUri?.toString()
+            )
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            tempFile.delete()
+            ExportProgress(running = false, cancelled = true, statusText = "Export cancelled.")
+        } catch (t: Throwable) {
+            tempFile.delete()
+            ExportProgress(
+                running = false,
+                errorMessage = t.message ?: "Export failed on this codec/resolution."
+            )
+        } finally {
+            runCatching { gl?.release() }
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { if (muxerStarted) muxer?.stop() }
+            runCatching { muxer?.release() }
+        }
+    }
+
+    private fun resolveOutputSize(srcW: Int, srcH: Int, settings: ExportSettings): Pair<Int, Int> {
+        val (rawW, rawH) = when (settings.aspectPreset) {
+            AspectPreset.RATIO_16_9 -> settings.resolution.longSide to settings.resolution.shortSide
+            AspectPreset.RATIO_9_16 -> settings.resolution.shortSide to settings.resolution.longSide
+            AspectPreset.ORIGINAL -> {
+                if (srcW >= srcH) {
+                    val scale = settings.resolution.shortSide.toFloat() / srcH.coerceAtLeast(1)
+                    (srcW * scale).roundToInt() to settings.resolution.shortSide
+                } else {
+                    val scale = settings.resolution.shortSide.toFloat() / srcW.coerceAtLeast(1)
+                    settings.resolution.shortSide to (srcH * scale).roundToInt()
+                }
+            }
+        }
+        // MediaCodec requires even dimensions
+        val evenW = (rawW / 2) * 2
+        val evenH = (rawH / 2) * 2
+        return evenW.coerceAtLeast(16) to evenH.coerceAtLeast(16)
+    }
+
+    private fun publishToGallery(
+        context: Context,
+        mp4File: File,
+        sessionId: String,
+        fps: Int
+    ): Uri? {
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val displayName = "GrailLapse_${sessionId}_${fps}fps_$stamp.mp4"
+
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/GrailLapse")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+        }
+
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+
+        resolver.openOutputStream(uri)?.use { out ->
+            mp4File.inputStream().use { input ->
+                input.copyTo(out)
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            values.clear()
+            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        }
+        return uri
+    }
+}

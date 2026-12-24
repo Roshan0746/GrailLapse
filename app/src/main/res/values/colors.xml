@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="oled_black">#000000</color>
+    <color name="pro_yellow">#FACC15</color>
+    <color name="pro_surface">#0E1013</color>
+    <color name="pro_text">#F4F6F8</color>
+</resources>

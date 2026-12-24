@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Horizon sun / aperture arc -->
+    <path
+        android:strokeColor="#FACC15"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M30,60 A24,24 0 0,1 78,60" />
+    <!-- Horizon rail -->
+    <path
+        android:strokeColor="#F4F6F8"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M26,64 L82,64" />
+    <!-- Shutter tick dots representing timelapse frames -->
+    <path
+        android:fillColor="#FACC15"
+        android:pathData="M54,28 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0" />
+    <path
+        android:fillColor="#EF4444"
+        android:pathData="M54,54 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+    <path
+        android:fillColor="#F4F6F8"
+        android:pathData="M38,73 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+    <path
+        android:fillColor="#F4F6F8"
+        android:pathData="M54,73 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+    <path
+        android:fillColor="#F4F6F8"
+        android:pathData="M70,73 m-2,0 a2,2 0 1,0 4,0 a2,2 0 1,0 -4,0" />
+</vector>

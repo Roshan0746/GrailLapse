@@ -1,0 +1,836 @@
+package com.roshan.graillapse
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.SurfaceTexture
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.roshan.graillapse.camera.Camera2Controller
+import com.roshan.graillapse.camera.CameraLensInfo
+import com.roshan.graillapse.camera.CapabilityProbe
+import com.roshan.graillapse.camera.MeterZone
+import com.roshan.graillapse.engine.CaptureFsmState
+import com.roshan.graillapse.engine.ExportProgress
+import com.roshan.graillapse.engine.ExportSettings
+import com.roshan.graillapse.engine.ExposureFormat
+import com.roshan.graillapse.engine.FrameMeta
+import com.roshan.graillapse.engine.HolyGrailRampEngine
+import com.roshan.graillapse.engine.HorizonSensor
+import com.roshan.graillapse.engine.LapseForegroundService
+import com.roshan.graillapse.engine.LapsePreset
+import com.roshan.graillapse.engine.LapsePresetId
+import com.roshan.graillapse.engine.PresetLibrary
+import com.roshan.graillapse.engine.RuntimeState
+import com.roshan.graillapse.engine.SessionConfig
+import com.roshan.graillapse.engine.SessionStore
+import com.roshan.graillapse.engine.SessionSummary
+import com.roshan.graillapse.engine.TentRemoteServer
+import com.roshan.graillapse.engine.ThermalGuard
+import com.roshan.graillapse.engine.ZeroDriftScheduler
+import com.roshan.graillapse.studio.VideoExporter60
+import com.roshan.graillapse.ui.ActiveCaptureScreen
+import com.roshan.graillapse.ui.CaptureSetupScreen
+import com.roshan.graillapse.ui.ExportStudioScreen
+import com.roshan.graillapse.ui.LaunchHubScreen
+import com.roshan.graillapse.ui.RemoteConnectScreen
+import com.roshan.graillapse.ui.SessionsLibraryScreen
+import com.roshan.graillapse.ui.SplashScreen
+import com.roshan.graillapse.ui.theme.CameraUiSkin
+import com.roshan.graillapse.ui.theme.GrailColors
+import com.roshan.graillapse.ui.theme.GrailLapseTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.File
+import java.util.Locale
+
+private sealed interface ScreenRoute {
+    data object Splash : ScreenRoute
+    data object Hub : ScreenRoute
+    data object Setup : ScreenRoute
+    data object ActiveCapture : ScreenRoute
+    data object RemoteConnect : ScreenRoute
+    data object Library : ScreenRoute
+    data class ExportStudio(val session: SessionSummary) : ScreenRoute
+}
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var cameraController: Camera2Controller
+    private lateinit var sessionStore: SessionStore
+    private lateinit var horizonSensor: HorizonSensor
+    private lateinit var thermalGuard: ThermalGuard
+    private val tentRemoteServer = TentRemoteServer()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        cameraController = Camera2Controller(this)
+        sessionStore = SessionStore(this)
+        horizonSensor = HorizonSensor(this)
+        thermalGuard = ThermalGuard(this)
+
+        horizonSensor.start()
+        thermalGuard.start()
+
+        setContent {
+            GrailLapseTheme {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(GrailColors.Black)
+                        .safeDrawingPadding()
+                ) {
+                    GrailLapseRoot(
+                        activity = this@MainActivity,
+                        cameraController = cameraController,
+                        sessionStore = sessionStore,
+                        horizonSensor = horizonSensor,
+                        thermalGuard = thermalGuard,
+                        tentRemoteServer = tentRemoteServer
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        horizonSensor.stop()
+        thermalGuard.stop()
+        LapseForegroundService.stop(this)
+        tentRemoteServer.stop()
+        cameraController.release()
+        super.onDestroy()
+    }
+}
+
+@Composable
+private fun GrailLapseRoot(
+    activity: ComponentActivity,
+    cameraController: Camera2Controller,
+    sessionStore: SessionStore,
+    horizonSensor: HorizonSensor,
+    thermalGuard: ThermalGuard,
+    tentRemoteServer: TentRemoteServer
+) {
+    val scope = rememberCoroutineScope()
+    var route by remember { mutableStateOf<ScreenRoute>(ScreenRoute.Splash) }
+
+    val lenses = remember { CapabilityProbe.probeBackLenses(activity) }
+    var selectedLens by remember { mutableStateOf(lenses.firstOrNull()) }
+    var selectedPreset by remember { mutableStateOf(PresetLibrary.byId(LapsePresetId.SUNSET)) }
+    // Default theme = Astro Night-Red
+    var uiSkin by remember { mutableStateOf(CameraUiSkin.ASTRO) }
+    var meterZone by remember { mutableStateOf(MeterZone.SKY) }
+
+    var config by remember {
+        mutableStateOf(buildConfigFromPreset(selectedPreset, selectedLens, sessionStore))
+    }
+
+    var runtimeState by remember { mutableStateOf(RuntimeState()) }
+    var sessions by remember { mutableStateOf(sessionStore.listSessions()) }
+
+    var exportSettings by remember { mutableStateOf(ExportSettings()) }
+    var exportProgress by remember { mutableStateOf(ExportProgress()) }
+    var exportJob by remember { mutableStateOf<Job?>(null) }
+
+    var captureJob by remember { mutableStateOf<Job?>(null) }
+    var activeRampEngine by remember { mutableStateOf<HolyGrailRampEngine?>(null) }
+    var isPaused by remember { mutableStateOf(false) }
+    var isCapturingFlag by remember { mutableStateOf(false) }
+    var remoteUrl by remember { mutableStateOf<String?>(null) }
+    var lastSurfaceTexture by remember { mutableStateOf<SurfaceTexture?>(null) }
+
+    val liveLuma by cameraController.liveLuma.collectAsState()
+    val liveHistogram by cameraController.liveHistogram.collectAsState()
+    val actualFocusDiopters by cameraController.actualFocusDiopters.collectAsState()
+    val rollDegrees by horizonSensor.rollDegrees.collectAsState()
+    val tripodBumped by horizonSensor.tripodBumped.collectAsState()
+    val thermalLevel by thermalGuard.thermalLevel.collectAsState()
+
+    var hasCameraPerm by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        hasCameraPerm = results[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    BackHandler(enabled = route !is ScreenRoute.Hub && route !is ScreenRoute.Splash) {
+        when (route) {
+            is ScreenRoute.ExportStudio -> {
+                exportJob?.cancel()
+                route = ScreenRoute.Library
+            }
+            is ScreenRoute.RemoteConnect -> route = ScreenRoute.Hub
+            is ScreenRoute.Setup -> route = ScreenRoute.Hub
+            is ScreenRoute.Library -> route = ScreenRoute.Hub
+            is ScreenRoute.ActiveCapture -> {
+                isCapturingFlag = false
+                captureJob?.cancel()
+                horizonSensor.clearTripodBaseline()
+                LapseForegroundService.stop(activity)
+                sessions = sessionStore.listSessions()
+                route = ScreenRoute.Library
+            }
+            else -> Unit
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val perms = mutableListOf(Manifest.permission.CAMERA)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (!hasCameraPerm) permLauncher.launch(perms.toTypedArray())
+    }
+
+    fun reopenPreviewIfReady(texture: SurfaceTexture? = lastSurfaceTexture, lens: CameraLensInfo? = selectedLens) {
+        if (hasCameraPerm && texture != null && lens != null) {
+            cameraController.openCamera(
+                lens = lens,
+                texture = texture,
+                exposureNs = config.startExposureNs,
+                iso = config.baseIso,
+                focusDiopters = config.focusDistanceDiopters,
+                lockAwb = config.awbLocked,
+                enableRaw = config.captureRaw
+            )
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, route, isCapturingFlag, hasCameraPerm, selectedLens, lastSurfaceTexture) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                route is ScreenRoute.Setup &&
+                !isCapturingFlag &&
+                hasCameraPerm
+            ) {
+                reopenPreviewIfReady(lastSurfaceTexture, selectedLens)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun startCaptureLoop(runConfig: SessionConfig, startFrameIndex: Int = 1) {
+        val lens = selectedLens ?: return
+        captureJob?.cancel()
+        isPaused = false
+        isCapturingFlag = true
+        horizonSensor.lockTripodBaseline()
+        route = ScreenRoute.ActiveCapture
+
+        LapseForegroundService.requestIgnoreBatteryOptimizations(activity)
+        LapseForegroundService.start(activity)
+
+        val ramp = HolyGrailRampEngine(
+            minExposureNs = runConfig.minExposureNs,
+            maxExposureNs = runConfig.maxExposureNs,
+            baseIso = runConfig.baseIso,
+            maxIso = runConfig.maxIso,
+            deviceMinExposureNs = lens.minExposureNs,
+            deviceMaxExposureNs = lens.maxExposureNs,
+            deviceMinIso = lens.minIso,
+            deviceMaxIso = lens.maxIso,
+            targetLuma = runConfig.targetLuma,
+            direction = runConfig.rampDirection
+        ).apply {
+            initialize(runConfig.startExposureNs, runConfig.baseIso)
+        }
+        activeRampEngine = ramp
+
+        captureJob = scope.launch {
+            withContext(Dispatchers.IO) { sessionStore.createOrOpenSession(runConfig) }
+            val scheduler = ZeroDriftScheduler(baseIntervalMs = runConfig.intervalMs)
+            val lumaHistory = mutableListOf<Float>()
+            val evHistory = mutableListOf<Float>()
+            var shotIndex = startFrameIndex
+            var shotsTaken = startFrameIndex - 1
+            val startedAtMs = SystemClock.elapsedRealtime()
+
+            if (runConfig.startDelaySec > 0 && startFrameIndex == 1) {
+                for (rem in runConfig.startDelaySec downTo 1) {
+                    if (!isCapturingFlag) break
+                    runtimeState = runtimeState.copy(
+                        fsmState = CaptureFsmState.PRE_DELAY,
+                        delayRemainingSec = rem,
+                        targetShots = runConfig.targetShots,
+                        shotsCaptured = shotsTaken,
+                        statusMessage = "Waiting for tripod vibration to settle…"
+                    )
+                    delay(1000L)
+                }
+            }
+
+            scheduler.start(SystemClock.elapsedRealtime())
+
+            try {
+                while (isCapturingFlag) {
+                    if (runConfig.targetShots > 0 && shotsTaken >= runConfig.targetShots) {
+                        runtimeState = runtimeState.copy(
+                            fsmState = CaptureFsmState.COMPLETED,
+                            statusMessage = "Target shot count reached. Saved session."
+                        )
+                        break
+                    }
+
+                    val bat = LapseForegroundService.readBatteryPercent(activity)
+                    val freeMb = sessionStore.freeStorageMb()
+                    if (bat < 5 || freeMb < 500L) {
+                        runtimeState = runtimeState.copy(
+                            fsmState = CaptureFsmState.COMPLETED,
+                            batteryPercent = bat,
+                            freeStorageMb = freeMb,
+                            statusMessage = if (bat < 5) "Low battery (<5%) — safe stop." else "Low storage (<500MB) — safe stop."
+                        )
+                        break
+                    }
+                    if (thermalLevel.shouldDimPreview) {
+                        delay(500L)
+                    }
+
+                    if (isPaused) {
+                        runtimeState = runtimeState.copy(
+                            fsmState = CaptureFsmState.PAUSED,
+                            batteryPercent = bat,
+                            freeStorageMb = freeMb,
+                            statusMessage = "Paused. Tap RESUME to continue."
+                        )
+                        delay(200L)
+                        continue
+                    }
+
+                    val proceed = scheduler.awaitNextShot(
+                        isActive = { isCapturingFlag && !isPaused },
+                        onTick = { remMs ->
+                            runtimeState = runtimeState.copy(
+                                fsmState = CaptureFsmState.CAPTURING,
+                                nextShotInMs = remMs,
+                                elapsedMs = SystemClock.elapsedRealtime() - startedAtMs,
+                                batteryPercent = bat,
+                                freeStorageMb = freeMb
+                            )
+                        }
+                    )
+                    if (!proceed) continue
+
+                    val shotTimeoutMs = (runConfig.intervalMs + 8_000L).coerceAtLeast(15_000L)
+                    val frame = try {
+                        withTimeout(shotTimeoutMs) {
+                            cameraController.captureSingleFrame(
+                                exposureNs = ramp.currentExposureNs,
+                                iso = ramp.currentIso,
+                                captureRaw = runConfig.captureRaw
+                            )
+                        }
+                    } catch (e: Exception) {
+                        runtimeState = runtimeState.copy(
+                            statusMessage = "Recovering camera stream… (${e.message ?: "timeout"})"
+                        )
+                        reopenPreviewIfReady(lastSurfaceTexture, selectedLens)
+                        delay(1200L)
+                        continue
+                    }
+
+                    val savedFile = withContext(Dispatchers.IO) {
+                        val jpg = sessionStore.saveJpegFrame(runConfig.sessionId, shotIndex, frame.jpegBytes)
+                        if (frame.dngBytes != null) {
+                            sessionStore.saveDngFrame(runConfig.sessionId, shotIndex) { out -> out.write(frame.dngBytes) }
+                        }
+                        jpg
+                    }
+
+                    ramp.syncActualExposure(frame.actualExposureNs, frame.actualIso)
+                    val updated = ramp.onFrameMeasured(frame.measuredLuma)
+                    shotsTaken += 1
+                    shotIndex += 1
+
+                    lumaHistory.add(frame.measuredLuma)
+                    if (lumaHistory.size > 60) lumaHistory.removeAt(0)
+                    evHistory.add(updated.cumulativeEvShift)
+                    if (evHistory.size > 60) evHistory.removeAt(0)
+
+                    withContext(Dispatchers.IO) {
+                        sessionStore.appendTelemetry(
+                            runConfig.sessionId,
+                            FrameMeta(
+                                index = shotsTaken,
+                                timestampNs = frame.timestampNs,
+                                exposureNs = frame.actualExposureNs,
+                                iso = frame.actualIso,
+                                luma = frame.measuredLuma,
+                                evShift = updated.cumulativeEvShift,
+                                fileName = savedFile.name
+                            )
+                        )
+                        sessionStore.writeManifest(runConfig, frameCount = shotsTaken, completed = false)
+                    }
+
+                    scheduler.advanceAfterCapture(frame.actualExposureNs)
+
+                    val shutterStr = ExposureFormat.formatShutter(updated.exposureNs)
+                    LapseForegroundService.update(
+                        activity,
+                        shots = shotsTaken,
+                        target = runConfig.targetShots,
+                        shutter = shutterStr,
+                        iso = updated.iso
+                    )
+
+                    runtimeState = runtimeState.copy(
+                        fsmState = CaptureFsmState.CAPTURING,
+                        sessionId = runConfig.sessionId,
+                        shotsCaptured = shotsTaken,
+                        targetShots = runConfig.targetShots,
+                        currentExposureNs = updated.exposureNs,
+                        currentIso = updated.iso,
+                        currentLuma = frame.measuredLuma,
+                        cumulativeEvShift = updated.cumulativeEvShift,
+                        effectiveIntervalMs = scheduler.effectiveIntervalMs,
+                        lateCount = scheduler.lateCount,
+                        elapsedMs = SystemClock.elapsedRealtime() - startedAtMs,
+                        lumaHistory = lumaHistory.toList(),
+                        evHistory = evHistory.toList(),
+                        statusMessage = when {
+                            tripodBumped -> "⚠ Tripod moved! Check framing • $shutterStr • ISO ${updated.iso}"
+                            thermalLevel.shouldDimPreview -> "Thermal ${thermalLevel.label} — tap DIM to cool"
+                            else -> "Capturing ${runConfig.presetId.name} • $shutterStr • ISO ${updated.iso}"
+                        }
+                    )
+                    val remShots = (runConfig.targetShots - shotsTaken).coerceAtLeast(0)
+                    val etaTxt = if (runConfig.targetShots > 0) {
+                        ExposureFormat.formatDuration(remShots * scheduler.effectiveIntervalMs.coerceAtLeast(1_000L))
+                    } else "∞"
+                    tentRemoteServer.updateSnapshot(
+                        shots = shotsTaken,
+                        target = runConfig.targetShots,
+                        evShift = updated.cumulativeEvShift,
+                        shutter = shutterStr,
+                        iso = updated.iso,
+                        luma = frame.measuredLuma,
+                        batteryPct = bat,
+                        freeMb = freeMb,
+                        lateCount = scheduler.lateCount,
+                        etaText = etaTxt,
+                        tripodBumped = tripodBumped,
+                        status = if (tripodBumped) "Tripod moved!" else "Running • BG Safe",
+                        frameFile = savedFile
+                    )
+                }
+            } catch (t: Throwable) {
+                runtimeState = runtimeState.copy(
+                    fsmState = CaptureFsmState.ERROR,
+                    statusMessage = t.message ?: "Capture stopped unexpectedly."
+                )
+            } finally {
+                isCapturingFlag = false
+                horizonSensor.clearTripodBaseline()
+                withContext(Dispatchers.IO) {
+                    val count = sessionStore.countFrames(runConfig.sessionId)
+                    sessionStore.writeManifest(runConfig, frameCount = count, completed = true)
+                }
+                LapseForegroundService.stop(activity)
+                sessions = sessionStore.listSessions()
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            captureJob?.cancel()
+            exportJob?.cancel()
+        }
+    }
+
+    DisposableEffect(tentRemoteServer, config, isCapturingFlag, isPaused, selectedPreset) {
+        tentRemoteServer.listener = object : TentRemoteServer.RemoteCommandListener {
+            override fun onStartCapture() {
+                if (!isCapturingFlag && selectedLens != null) {
+                    cameraController.setAutoExposure(false)
+                    val fresh = config.copy(
+                        sessionId = sessionStore.generateSessionId(selectedPreset.id),
+                        sessionName = "${selectedPreset.name} ${java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date())}"
+                    )
+                    config = fresh
+                    startCaptureLoop(fresh, startFrameIndex = 1)
+                }
+            }
+            override fun onTogglePause() {
+                if (isCapturingFlag) isPaused = !isPaused
+            }
+            override fun onStopCapture() {
+                if (isCapturingFlag) {
+                    isCapturingFlag = false
+                    captureJob?.cancel()
+                    horizonSensor.clearTripodBaseline()
+                    LapseForegroundService.stop(activity)
+                    sessions = sessionStore.listSessions()
+                    route = ScreenRoute.Library
+                }
+            }
+            override fun onNudgeEv(steps: Int) {
+                val updated = activeRampEngine?.nudge(steps)
+                if (updated != null) {
+                    cameraController.updateManualParams(updated.exposureNs, updated.iso)
+                    runtimeState = runtimeState.copy(
+                        currentExposureNs = updated.exposureNs,
+                        currentIso = updated.iso,
+                        cumulativeEvShift = updated.cumulativeEvShift
+                    )
+                }
+            }
+            override fun onUpdateSettings(intervalMs: Long?, targetShots: Int?) {
+                config = config.copy(
+                    intervalMs = intervalMs?.coerceIn(1_000L, 120_000L) ?: config.intervalMs,
+                    targetShots = targetShots?.coerceIn(1, 9_999) ?: config.targetShots
+                )
+                tentRemoteServer.updateSnapshot(
+                    shots = runtimeState.shotsCaptured,
+                    target = config.targetShots,
+                    evShift = runtimeState.cumulativeEvShift,
+                    shutter = ExposureFormat.formatShutter(config.startExposureNs),
+                    iso = config.baseIso,
+                    luma = runtimeState.currentLuma,
+                    batteryPct = LapseForegroundService.readBatteryPercent(activity),
+                    freeMb = sessionStore.freeStorageMb(),
+                    lateCount = runtimeState.lateCount,
+                    etaText = "--",
+                    tripodBumped = tripodBumped,
+                    status = "Settings updated",
+                    frameFile = null,
+                    intervalMs = config.intervalMs,
+                    isCapturing = isCapturingFlag,
+                    isPaused = isPaused
+                )
+            }
+        }
+        onDispose { }
+    }
+
+    AnimatedContent(
+        targetState = route,
+        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        label = "screenTransition"
+    ) { current ->
+        when (current) {
+            is ScreenRoute.Splash -> {
+                SplashScreen(onFinished = {
+                    sessions = sessionStore.listSessions()
+                    route = ScreenRoute.Hub
+                })
+            }
+
+            is ScreenRoute.Hub -> {
+                LaunchHubScreen(
+                    sessions = sessions,
+                    freeStorageMb = sessionStore.freeStorageMb(),
+                    onOpenCapture = {
+                        cameraController.setAutoExposure(true)
+                        route = ScreenRoute.Setup
+                    },
+                    onOpenProjects = {
+                        sessions = sessionStore.listSessions()
+                        route = ScreenRoute.Library
+                    },
+                    onOpenRemote = {
+                        if (remoteUrl == null) {
+                            remoteUrl = tentRemoteServer.start()
+                        }
+                        route = ScreenRoute.RemoteConnect
+                    },
+                    remoteActive = remoteUrl != null,
+                    onQuickExportRecent = { latest ->
+                        exportProgress = ExportProgress()
+                        route = ScreenRoute.ExportStudio(latest)
+                    }
+                )
+            }
+
+            is ScreenRoute.RemoteConnect -> {
+                RemoteConnectScreen(
+                    remoteUrl = remoteUrl,
+                    pin = tentRemoteServer.pin,
+                    intervalMs = config.intervalMs,
+                    targetShots = config.targetShots,
+                    onToggleServer = {
+                        remoteUrl = if (tentRemoteServer.isRunning) {
+                            tentRemoteServer.stop()
+                            null
+                        } else {
+                            tentRemoteServer.start()
+                        }
+                    },
+                    onOpenCapture = {
+                        cameraController.setAutoExposure(true)
+                        route = ScreenRoute.Setup
+                    },
+                    onBack = { route = ScreenRoute.Hub }
+                )
+            }
+
+            is ScreenRoute.Setup -> {
+                CaptureSetupScreen(
+                    lenses = lenses,
+                    selectedLens = selectedLens,
+                    selectedPreset = selectedPreset,
+                    config = config,
+                    liveLuma = liveLuma,
+                    liveHistogram = liveHistogram,
+                    actualFocusDiopters = actualFocusDiopters,
+                    rollDegrees = rollDegrees,
+                    tripodBumped = tripodBumped,
+                    thermalLevel = thermalLevel,
+                    uiSkin = uiSkin,
+                    meterZone = meterZone,
+                    hasCameraPermission = hasCameraPerm,
+                    onRequestPermission = { permLauncher.launch(arrayOf(Manifest.permission.CAMERA)) },
+                    onSurfaceAvailable = { tex ->
+                        lastSurfaceTexture = tex
+                        reopenPreviewIfReady(tex, selectedLens)
+                    },
+                    onSurfaceDestroyed = {
+                        if (!isCapturingFlag) cameraController.closeCamera()
+                    },
+                    onSelectLens = { lens ->
+                        selectedLens = lens
+                        config = config.copy(
+                            cameraId = lens.cameraId,
+                            maxIso = config.maxIso.coerceIn(lens.minIso, lens.maxIso),
+                            maxExposureNs = config.maxExposureNs.coerceIn(lens.minExposureNs, lens.maxExposureNs)
+                        )
+                        reopenPreviewIfReady(lastSurfaceTexture, lens)
+                    },
+                    onSelectPreset = { preset ->
+                        selectedPreset = preset
+                        config = buildConfigFromPreset(preset, selectedLens, sessionStore)
+                        exportSettings = exportSettings.copy(
+                            motionBlurTrail = preset.suggestedTrailWeight,
+                            deflickerStrength = preset.suggestedDeflickerStrength
+                        )
+                        cameraController.updateManualParams(
+                            exposureNs = config.startExposureNs,
+                            iso = config.baseIso,
+                            focusDiopters = config.focusDistanceDiopters,
+                            lockAwb = config.awbLocked
+                        )
+                    },
+                    onSelectSkin = { uiSkin = it },
+                    onSelectMeterZone = { zone ->
+                        meterZone = zone
+                        cameraController.setMeterZone(zone)
+                    },
+                    onUpdateConfig = { updated ->
+                        if (updated.startExposureNs != config.startExposureNs || updated.baseIso != config.baseIso) {
+                            cameraController.setAutoExposure(false)
+                        }
+                        config = updated
+                        cameraController.updateManualParams(
+                            exposureNs = updated.startExposureNs,
+                            iso = updated.baseIso,
+                            focusDiopters = updated.focusDistanceDiopters,
+                            lockAwb = updated.awbLocked
+                        )
+                    },
+                    onSetWhiteBalance = { kelvin ->
+                        config = config.copy(wbKelvin = kelvin, awbLocked = kelvin == 0)
+                        cameraController.setWhiteBalanceKelvin(kelvin)
+                    },
+                    onOpenHome = { route = ScreenRoute.Hub },
+                    onOpenLibrary = {
+                        sessions = sessionStore.listSessions()
+                        route = ScreenRoute.Library
+                    },
+                    onCaptureTestPreview = {
+                        runCatching {
+                            cameraController.captureSingleFrame(
+                                exposureNs = config.startExposureNs,
+                                iso = config.baseIso,
+                                captureRaw = false
+                            ).jpegBytes
+                        }.getOrNull()
+                    },
+                    onSetAutoFocus = { enabled -> cameraController.setAutoFocus(enabled) },
+                    onTapToFocus = { nx, ny -> cameraController.triggerTapToFocus(nx, ny) },
+                    onStartCapture = {
+                        cameraController.setAutoExposure(false)
+                        val fresh = config.copy(
+                            sessionId = sessionStore.generateSessionId(selectedPreset.id),
+                            sessionName = "${selectedPreset.name} ${java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date())}"
+                        )
+                        config = fresh
+                        startCaptureLoop(fresh, startFrameIndex = 1)
+                    }
+                )
+            }
+
+            is ScreenRoute.ActiveCapture -> {
+                ActiveCaptureScreen(
+                    state = runtimeState,
+                    remoteUrl = remoteUrl,
+                    onToggleRemote = {
+                        remoteUrl = if (tentRemoteServer.isRunning) {
+                            tentRemoteServer.stop()
+                            null
+                        } else {
+                            tentRemoteServer.start()
+                        }
+                    },
+                    onNudgeEv = { steps ->
+                        val updated = activeRampEngine?.nudge(steps)
+                        if (updated != null) {
+                            cameraController.updateManualParams(updated.exposureNs, updated.iso)
+                            runtimeState = runtimeState.copy(
+                                currentExposureNs = updated.exposureNs,
+                                currentIso = updated.iso,
+                                cumulativeEvShift = updated.cumulativeEvShift,
+                                evNudgeSteps = runtimeState.evNudgeSteps + steps,
+                                statusMessage = "Live nudge ${if (steps > 0) "+" else "-"}1/3 EV applied"
+                            )
+                        }
+                    },
+                    onTogglePause = { isPaused = !isPaused },
+                    onStop = {
+                        isCapturingFlag = false
+                        captureJob?.cancel()
+                        horizonSensor.clearTripodBaseline()
+                        LapseForegroundService.stop(activity)
+                        sessions = sessionStore.listSessions()
+                        route = ScreenRoute.Library
+                    }
+                )
+            }
+
+            is ScreenRoute.Library -> {
+                SessionsLibraryScreen(
+                    sessions = sessions,
+                    onBack = { route = ScreenRoute.Setup },
+                    onExportSession = { summary ->
+                        exportProgress = ExportProgress()
+                        route = ScreenRoute.ExportStudio(summary)
+                    },
+                    onResumeSession = { summary ->
+                        val loaded = sessionStore.loadConfig(summary.sessionId)
+                        if (loaded != null) {
+                            config = loaded
+                            val nextIdx = sessionStore.countFrames(summary.sessionId) + 1
+                            startCaptureLoop(loaded, startFrameIndex = nextIdx)
+                        }
+                    },
+                    onDeleteSession = { summary ->
+                        sessionStore.deleteSession(summary.sessionId)
+                        sessions = sessionStore.listSessions()
+                    }
+                )
+            }
+
+            is ScreenRoute.ExportStudio -> {
+                val frameFiles: List<File> = remember(current.session.sessionId) {
+                    sessionStore.listFrames(current.session.sessionId)
+                }
+                ExportStudioScreen(
+                    session = current.session,
+                    frameFiles = frameFiles,
+                    settings = exportSettings,
+                    exportProgress = exportProgress,
+                    onUpdateSettings = { exportSettings = it },
+                    onStartExport = {
+                        exportJob?.cancel()
+                        exportProgress = ExportProgress(running = true, statusText = "Preparing OpenGL ES 3.0 pipeline…")
+                        exportJob = scope.launch {
+                            exportProgress = VideoExporter60.exportSession(
+                                context = activity,
+                                store = sessionStore,
+                                sessionId = current.session.sessionId,
+                                settings = exportSettings,
+                                onProgress = { p -> exportProgress = p }
+                            )
+                        }
+                    },
+                    onCancelExport = {
+                        exportJob?.cancel()
+                        exportProgress = ExportProgress(cancelled = true, statusText = "Export cancelled.")
+                    },
+                    onBack = {
+                        exportJob?.cancel()
+                        route = ScreenRoute.Library
+                    }
+                )
+            }
+        }
+    }
+}
+
+private fun buildConfigFromPreset(
+    preset: LapsePreset,
+    lens: CameraLensInfo?,
+    store: SessionStore
+): SessionConfig {
+    val minExp = lens?.minExposureNs ?: 100_000L
+    val maxExp = lens?.maxExposureNs ?: 4_000_000_000L
+    val minIso = lens?.minIso ?: 50
+    val maxIso = lens?.maxIso ?: 3200
+    val id = store.generateSessionId(preset.id)
+    return SessionConfig(
+        sessionId = id,
+        sessionName = preset.name,
+        presetId = preset.id,
+        cameraId = lens?.cameraId ?: "0",
+        rampDirection = preset.rampDirection,
+        intervalMs = preset.intervalMs,
+        targetShots = preset.targetShots,
+        startDelaySec = 3,
+        startExposureNs = preset.startExposureNs.coerceIn(minExp, maxExp),
+        minExposureNs = preset.minExposureNs.coerceIn(minExp, maxExp),
+        maxExposureNs = preset.maxExposureNs.coerceIn(minExp, maxExp),
+        baseIso = preset.baseIso.coerceIn(minIso, maxIso),
+        maxIso = preset.maxIso.coerceIn(minIso, maxIso),
+        targetLuma = preset.targetLuma,
+        focusDistanceDiopters = if (preset.focusInfinity) 0f else (lens?.minFocusDistanceDiopters ?: 0f) * 0.25f,
+        awbLocked = true,
+        captureRaw = preset.captureRawWhenSupported && (lens?.supportsRaw == true)
+    )
+}

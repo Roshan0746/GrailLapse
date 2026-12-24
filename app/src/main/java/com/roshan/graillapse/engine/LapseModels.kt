@@ -1,0 +1,208 @@
+package com.roshan.graillapse.engine
+
+import kotlin.math.roundToLong
+
+enum class LapsePresetId(val label: String, val shortTag: String) {
+    SUNSET("SUNSET", "D→N"),
+    SUNRISE("SUNRISE", "N→D"),
+    ASTRO("ASTRO", "NIGHT"),
+    CLOUDS("CLOUDS", "DAY"),
+    TRAILS("TRAILS", "CITY")
+}
+
+enum class RampDirection(val label: String) {
+    NONE("Locked"),
+    DAY_TO_NIGHT("Day → Night"),
+    NIGHT_TO_DAY("Night → Day"),
+    AUTO("Auto")
+}
+
+enum class CaptureFsmState(val displayLabel: String) {
+    IDLE("READY"),
+    PRE_DELAY("DELAY"),
+    CAPTURING("REC"),
+    PAUSED("PAUSED"),
+    STOPPING("SAVING"),
+    COMPLETED("DONE"),
+    ERROR("ERROR")
+}
+
+enum class ExportResolution(val label: String, val shortSide: Int, val longSide: Int) {
+    FHD_1080P("1080p", 1080, 1920),
+    UHD_4K("4K", 2160, 3840)
+}
+
+enum class ExportCodec(val label: String, val mimeType: String) {
+    H264("H.264", "video/avc"),
+    HEVC("HEVC", "video/hevc")
+}
+
+enum class AspectPreset(val label: String) {
+    ORIGINAL("Original"),
+    RATIO_16_9("16:9"),
+    RATIO_9_16("9:16")
+}
+
+enum class SpeedRampType(val label: String, val fieldGuide: String) {
+    LINEAR("Linear", "Constant playback speed from start to finish."),
+    EASE_IN_OUT("Ease In-Out", "Starts and ends smoothly, slightly faster in the middle."),
+    FAST_MIDDLE("Fast Middle", "Slows down at start & end, speeds through the transition."),
+    CUSTOM("Custom", "Uses your two keyframe weights for start, mid, and end speed.")
+}
+
+data class LapsePreset(
+    val id: LapsePresetId,
+    val name: String,
+    val fieldGuide: String,
+    val intervalMs: Long,
+    val targetShots: Int,
+    val rampDirection: RampDirection,
+    val startExposureNs: Long,
+    val minExposureNs: Long,
+    val maxExposureNs: Long,
+    val baseIso: Int,
+    val maxIso: Int,
+    val targetLuma: Float,
+    val focusInfinity: Boolean,
+    val captureRawWhenSupported: Boolean,
+    val suggestedTrailWeight: Float,
+    val suggestedDeflickerStrength: Float
+)
+
+data class SessionConfig(
+    val sessionId: String,
+    val sessionName: String,
+    val presetId: LapsePresetId,
+    val cameraId: String,
+    val rampDirection: RampDirection,
+    val intervalMs: Long,
+    val targetShots: Int, // 0 means unlimited until manual stop
+    val startDelaySec: Int,
+    val startExposureNs: Long,
+    val minExposureNs: Long,
+    val maxExposureNs: Long,
+    val baseIso: Int,
+    val maxIso: Int,
+    val targetLuma: Float,
+    val focusDistanceDiopters: Float, // 0f = infinity
+    val awbLocked: Boolean,
+    val wbKelvin: Int = 0,
+    val captureRaw: Boolean,
+    val jpegQuality: Int = 95,
+    val evNudgeSteps: Int = 0, // 1 step = 1/3 EV
+    val nightEvBias: Float = 0.7f, // Dual-EV bright night target (-1.5..+1.5 EV)
+    val sunEvBias: Float = -0.7f   // Dual-EV highlight-safe sunrise/day target (-1.5..+1.5 EV)
+)
+
+data class FrameMeta(
+    val index: Int,
+    val fileName: String,
+    val timestampNs: Long,
+    val exposureNs: Long,
+    val iso: Int,
+    val luma: Float,
+    val evShift: Float
+)
+
+data class RuntimeState(
+    val fsmState: CaptureFsmState = CaptureFsmState.IDLE,
+    val sessionId: String? = null,
+    val shotsCaptured: Int = 0,
+    val targetShots: Int = 300,
+    val delayRemainingSec: Int = 0,
+    val currentExposureNs: Long = 10_000_000L,
+    val currentIso: Int = 100,
+    val currentLuma: Float = 0f,
+    val cumulativeEvShift: Float = 0f,
+    val evNudgeSteps: Int = 0,
+    val effectiveIntervalMs: Long = 3_000L,
+    val lateCount: Int = 0,
+    val nextShotInMs: Long = 0L,
+    val elapsedMs: Long = 0L,
+    val batteryPercent: Int = 100,
+    val freeStorageMb: Long = 0L,
+    val lumaHistory: List<Float> = emptyList(),
+    val evHistory: List<Float> = emptyList(),
+    val statusMessage: String = "Ready to lock focus and start."
+)
+
+data class SessionSummary(
+    val sessionId: String,
+    val name: String,
+    val presetId: LapsePresetId,
+    val frameCount: Int,
+    val targetShots: Int,
+    val intervalMs: Long,
+    val createdAtMs: Long,
+    val folderPath: String,
+    val thumbnailPath: String?,
+    val completed: Boolean
+) {
+    val estimated60FpsDurationSec: Float get() = frameCount / 60f
+    val estimated30FpsDurationSec: Float get() = frameCount / 30f
+}
+
+data class ExportSettings(
+    val fps: Int = 60,
+    val resolution: ExportResolution = ExportResolution.FHD_1080P,
+    val codec: ExportCodec = ExportCodec.H264,
+    val bitrateMbps: Int = 28,
+    val deflickerStrength: Float = 0.70f,
+    val motionBlurTrail: Float = 0.45f,
+    val starTrailLightenBlend: Boolean = false,
+    val aspectPreset: AspectPreset = AspectPreset.RATIO_16_9,
+    val speedRampType: SpeedRampType = SpeedRampType.LINEAR,
+    val customStartSpeed: Float = 0.6f,
+    val customMidSpeed: Float = 1.6f,
+    val customEndSpeed: Float = 0.7f,
+    val exposureTrimEv: Float = 0f,
+    val contrast: Float = 1.06f,
+    val warmth: Float = 0.04f,
+    val sharpen: Float = 0.18f,
+    val vignette: Float = 0.12f,
+    val kenBurnsZoom: Float = 0.0f // 0..0.15 smooth zoom across clip
+)
+
+data class ExportProgress(
+    val running: Boolean = false,
+    val completed: Boolean = false,
+    val cancelled: Boolean = false,
+    val currentOutputFrame: Int = 0,
+    val totalOutputFrames: Int = 0,
+    val statusText: String = "",
+    val outputUriString: String? = null,
+    val errorMessage: String? = null
+) {
+    val fraction: Float
+        get() = if (totalOutputFrames <= 0) 0f
+        else (currentOutputFrame.toFloat() / totalOutputFrames).coerceIn(0f, 1f)
+}
+
+object ExposureFormat {
+    fun formatShutter(exposureNs: Long): String {
+        val sec = exposureNs / 1_000_000_000.0
+        return when {
+            sec >= 1.0 -> String.format("%.1fs", sec)
+            sec >= 0.25 -> String.format("%.2fs", sec)
+            exposureNs <= 0L -> "1/100"
+            else -> {
+                val denom = (1_000_000_000.0 / exposureNs).roundToLong().coerceAtLeast(1L)
+                "1/$denom"
+            }
+        }
+    }
+
+    fun formatDuration(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+        else String.format("%02d:%02d", m, s)
+    }
+
+    fun formatEv(ev: Float): String {
+        val rounded = if (kotlin.math.abs(ev) < 0.05f) 0f else ev
+        return String.format("%+.1f EV", rounded)
+    }
+}
