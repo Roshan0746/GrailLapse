@@ -165,7 +165,7 @@ fun OledStealthOverlay(
                 lp.screenBrightness = prevBrightness
                 window.attributes = lp
             }
-            controller?.show(WindowInsetsCompat.Type.systemBars())
+            // Keep immersive full-screen camera bars hidden on exit
         }
     }
 

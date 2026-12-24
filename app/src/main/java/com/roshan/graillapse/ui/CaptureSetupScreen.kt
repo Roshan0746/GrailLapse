@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1244,12 +1245,12 @@ fun CaptureSetupScreen(
             }
         }
 
-        // 3. TOP BAR (Anti-Break Zero-Overlap Layout — respects right shutter rail in Landscape)
+        // 3. TOP BAR (Anti-Break Zero-Overlap Layout — respects right shutter rail & display cutout)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(
                     start = 12.dp,
                     end = if (isLandscape) 98.dp else 12.dp,
@@ -1305,7 +1306,7 @@ fun CaptureSetupScreen(
             }
         }
 
-        // 3a. Horizontal / Portrait orientation toggle pill (always clear of top bar & right rail)
+        // 3a. Horizontal / Portrait orientation toggle pill (always clear of top bar, cutout & right rail)
         GlassPill(
             text = if (isLandscape) "⟳ PORT" else "⟳ LAND",
             active = isLandscape,
@@ -1314,16 +1315,16 @@ fun CaptureSetupScreen(
             heightDp = 26,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(top = if (isLandscape) 48.dp else 56.dp, start = 12.dp),
             onClick = toggleOrientation
         )
 
-        // 3b. Compact HISTO + ZEBRA + PEAK Toggle Row & Live Pro Histogram Card (safe-padded left of right rail in Landscape)
+        // 3b. Compact HISTO + ZEBRA + PEAK Toggle Row & Live Pro Histogram Card (safe-padded left of right rail & cutout)
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(
                     top = if (isLandscape) 48.dp else 56.dp,
                     end = if (isLandscape) 98.dp else 12.dp
@@ -1589,8 +1590,7 @@ fun CaptureSetupScreen(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
+                    .displayCutoutPadding()
                     .padding(end = 12.dp, top = 12.dp, bottom = 12.dp)
                     .width(76.dp),
                 verticalArrangement = Arrangement.SpaceEvenly,
