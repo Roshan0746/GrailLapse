@@ -506,8 +506,8 @@ fun CaptureSetupScreen(
                     indication = null,
                     onClick = {}
                 )
-                .background(Color(0xE009090D))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                .background(Color(0xFF17181B))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(
                     horizontal = 14.dp,
@@ -608,8 +608,8 @@ fun CaptureSetupScreen(
                     indication = null,
                     onClick = {}
                 )
-                .background(Color(0xE009090D))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                .background(Color(0xFF17181B))
+                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(
                     horizontal = 12.dp,
@@ -909,39 +909,7 @@ fun CaptureSetupScreen(
                 }
             }
 
-            // Bottom Parameter Selector Tabs (SS | ISO | MAX S | MAX ISO | MF)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CameraParamTab.entries.forEach { tab ->
-                    val isSel = tab == activeCamTab
-                    val tabBg by animateColorAsState(
-                        targetValue = if (isSel) accent else Color.White.copy(alpha = 0.09f),
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
-                        label = "camTabBg"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(tabBg)
-                            .bouncyClick(pressedScale = 0.89f) { activeCamTab = tab },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tab.shortLabel,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
+            // Parameter tabs live in the matte hardware center ring above this recessed bay
         }
     }
 
@@ -1018,411 +986,198 @@ fun CaptureSetupScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-    ) {
-        // 1. FULL-BLEED LIVE CAMERA VIEWFINDER
-        if (hasCameraPermission) {
-            AndroidView(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(focusZoomActive, deckMode, presetsOpen) {
-                        detectTapGestures(
-                            onTap = { pos ->
-                                if (focusZoomActive && size.width > 0 && size.height > 0) {
-                                    loupeNormX = (pos.x / size.width.toFloat()).coerceIn(0.05f, 0.95f)
-                                    loupeNormY = (pos.y / size.height.toFloat()).coerceIn(0.08f, 0.72f)
-                                    loupePlaced = true
-                                } else if (deckMode != BottomDeckMode.NONE || presetsOpen) {
-                                    deckMode = BottomDeckMode.NONE
-                                    presetsOpen = false
-                                } else {
-                                    val nx = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
-                                    val ny = (pos.y / size.height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
-                                    afAutoMode = true
-                                    tapFocusPos = Offset(pos.x, pos.y)
-                                    tapFocusSeq += 1
-                                    onTapToFocus(nx, ny)
-                                }
-                            }
-                        )
-                    },
-                factory = { ctx ->
-                    TextureView(ctx).apply {
-                        textureViewRef = this
-                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                                val ps = selectedLens?.previewSize
-                                if (ps != null) {
-                                    applyTextureAspectTransform(this@apply, w, h, ps.width, ps.height)
-                                }
-                                onSurfaceAvailable(st)
-                            }
-                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
-                                val ps = selectedLens?.previewSize
-                                if (ps != null) {
-                                    applyTextureAspectTransform(this@apply, w, h, ps.width, ps.height)
-                                }
-                            }
-                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                onSurfaceDestroyed()
-                                return true
-                            }
-                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-                        }
-                    }
-                }
-            )
-        } else {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Button(
-                    onClick = onRequestPermission,
-                    colors = ButtonDefaults.buttonColors(containerColor = accent)
-                ) {
-                    Text("Enable Camera Access", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        // 1b. REAL-TIME NEON-GREEN (#22C55E) SOBEL FOCUS PEAKING OVERLAY
-        val vfPeak = peakOverlayBitmap
-        if (focusPeakingOn && vfPeak != null) {
-            Image(
-                bitmap = vfPeak.asImageBitmap(),
-                contentDescription = "Focus Peaking Overlay",
-                contentScale = ContentScale.FillBounds,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        // 2. GRID & HORIZON LEVEL
-        if (gridMode != GridOverlayMode.OFF || tripodBumped) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                if (gridMode == GridOverlayMode.THIRDS) {
-                    val lineC = Color.White.copy(alpha = 0.16f)
-                    drawLine(lineC, Offset(w / 3f, 0f), Offset(w / 3f, h), 1.5f)
-                    drawLine(lineC, Offset(2f * w / 3f, 0f), Offset(2f * w / 3f, h), 1.5f)
-                    drawLine(lineC, Offset(0f, h / 3f), Offset(w, h / 3f), 1.5f)
-                    drawLine(lineC, Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), 1.5f)
-                }
-                if (tripodBumped || abs(rollDegrees) <= 18f) {
-                    val levelColor = when {
-                        tripodBumped -> Color(0xCCEF4444)
-                        abs(rollDegrees) < 1.2f -> Color(0xB822C55E)
-                        else -> Color.White.copy(alpha = 0.35f)
-                    }
-                    rotate(degrees = -rollDegrees, pivot = Offset(w / 2f, h / 2f)) {
-                        drawLine(levelColor, Offset(w * 0.42f, h / 2f), Offset(w * 0.475f, h / 2f), 2f)
-                        drawLine(levelColor, Offset(w * 0.525f, h / 2f), Offset(w * 0.58f, h / 2f), 2f)
-                    }
-                }
-            }
-        }
-
-        // Real-Time Zebra Over/Underexposure Stripes Overlay
-        val zb = zebraBitmap
-        if (zebraOn && zb != null) {
-            Image(
-                bitmap = zb.asImageBitmap(),
-                contentDescription = "Zebra Exposure Warning",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        // No-Save Test Preview Shutter Flash
-        if (flashAlpha > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.White.copy(alpha = flashAlpha))
-            )
-        }
-
-        // Subtle Edge Gradient Scrims
+    // Reusable Matte Hardware Viewfinder Window (Rounded 24dp Inset Frame with ALL Live Overlays)
+    val hardwareViewfinder: @Composable (Modifier) -> Unit = { vfMod ->
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(84.dp)
-                .align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(listOf(Color(0x88000000), Color.Transparent)))
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(160.dp)
-                .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))))
-        )
-
-        // 2b. FLOATING 5x / 10x FOCUS ZOOM LOUPE (Simulation-verified TopStart — zero overlap with Camera Panel or Histogram!)
-        AnimatedVisibility(
-            visible = focusZoomActive && loupePlaced && deckMode == BottomDeckMode.CAMERA && activeCamTab == CameraParamTab.FOCUS,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .displayCutoutPadding()
-                .padding(
-                    top = if (isLandscape) 78.dp else 86.dp,
-                    start = 12.dp
-                ),
-            enter = fadeIn(tween(130)) +
-                scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.58f, stiffness = 480f)),
-            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.90f)
+            modifier = vfMod
+                .clip(RoundedCornerShape(if (isLandscape) 20.dp else 24.dp))
+                .background(Color.Black)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(if (isLandscape) 20.dp else 24.dp))
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                // 5x / 10x zoom selector pills right ABOVE the mini loupe box
-                Row(
+            if (hasCameraPermission) {
+                AndroidView(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xD80A0A0E))
-                        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 5.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    GlassPill(
-                        text = "5×",
-                        active = loupeZoomLevel == 5,
-                        accent = accent,
-                        heightDp = 22,
-                        onClick = { loupeZoomLevel = 5 }
-                    )
-                    GlassPill(
-                        text = "10×",
-                        active = loupeZoomLevel == 10,
-                        accent = accent,
-                        heightDp = 22,
-                        onClick = { loupeZoomLevel = 10 }
-                    )
-                    GlassPill(
-                        text = "✕",
-                        active = false,
-                        accent = accent,
-                        heightDp = 22,
-                        onClick = {
-                            focusZoomActive = false
-                            loupePlaced = false
-                        }
-                    )
-                }
-
-                // Mini live magnified focus loupe box with precision center crosshair
-                Box(
-                    modifier = Modifier
-                        .size(if (isLandscape) 114.dp else 148.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF060608))
-                        .border(2.dp, accent, RoundedCornerShape(18.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val bmp = loupeBitmap
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Focus Zoom Loupe",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        val lp = loupePeakBitmap
-                        if (focusPeakingOn && lp != null) {
-                            Image(
-                                bitmap = lp.asImageBitmap(),
-                                contentDescription = "Loupe Focus Peaking",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                        .fillMaxSize()
+                        .pointerInput(focusZoomActive, deckMode, presetsOpen) {
+                            detectTapGestures(
+                                onTap = { pos ->
+                                    if (focusZoomActive && size.width > 0 && size.height > 0) {
+                                        loupeNormX = (pos.x / size.width.toFloat()).coerceIn(0.05f, 0.95f)
+                                        loupeNormY = (pos.y / size.height.toFloat()).coerceIn(0.08f, 0.85f)
+                                        loupePlaced = true
+                                    } else if (presetsOpen) {
+                                        presetsOpen = false
+                                    } else {
+                                        val nx = (pos.x / size.width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                                        val ny = (pos.y / size.height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
+                                        afAutoMode = true
+                                        tapFocusPos = Offset(pos.x, pos.y)
+                                        tapFocusSeq += 1
+                                        onTapToFocus(nx, ny)
+                                    }
+                                }
                             )
+                        },
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            textureViewRef = this
+                            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                    val ps = selectedLens?.previewSize
+                                    if (ps != null) {
+                                        applyTextureAspectTransform(this@apply, w, h, ps.width, ps.height, currentDisplayRotation)
+                                    }
+                                    onSurfaceAvailable(st)
+                                }
+                                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                                    val ps = selectedLens?.previewSize
+                                    if (ps != null) {
+                                        applyTextureAspectTransform(this@apply, w, h, ps.width, ps.height, currentDisplayRotation)
+                                    }
+                                }
+                                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                    onSurfaceDestroyed()
+                                    return true
+                                }
+                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                            }
                         }
-                    } else {
-                        Text(
-                            "Loading loupe...",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 9.sp,
-                            color = Color.White.copy(alpha = 0.6f)
-                        )
                     }
-                    // Precision crosshair to nail pinpoint stars
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        drawLine(accent.copy(alpha = 0.85f), Offset(cx - 18f, cy), Offset(cx - 5f, cy), 2f)
-                        drawLine(accent.copy(alpha = 0.85f), Offset(cx + 5f, cy), Offset(cx + 18f, cy), 2f)
-                        drawLine(accent.copy(alpha = 0.85f), Offset(cx, cy - 18f), Offset(cx, cy - 5f), 2f)
-                        drawLine(accent.copy(alpha = 0.85f), Offset(cx, cy + 5f), Offset(cx, cy + 18f), 2f)
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Button(
+                        onClick = onRequestPermission,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD62218))
+                    ) {
+                        Text("Enable Camera Access", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Live Focus Peaking Overlay
+            val vfPeak = peakOverlayBitmap
+            if (focusPeakingOn && vfPeak != null) {
+                Image(
+                    bitmap = vfPeak.asImageBitmap(),
+                    contentDescription = "Focus Peaking Overlay",
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Grid & Horizon Level
+            if (gridMode != GridOverlayMode.OFF || tripodBumped) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    if (gridMode == GridOverlayMode.THIRDS) {
+                        val lineC = Color.White.copy(alpha = 0.16f)
+                        drawLine(lineC, Offset(w / 3f, 0f), Offset(w / 3f, h), 1f)
+                        drawLine(lineC, Offset(2f * w / 3f, 0f), Offset(2f * w / 3f, h), 1f)
+                        drawLine(lineC, Offset(0f, h / 3f), Offset(w, h / 3f), 1f)
+                        drawLine(lineC, Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), 1f)
+                        val levelColor = when {
+                            tripodBumped -> Color(0xFFD62218)
+                            abs(rollDegrees) < 1.2f -> Color(0xFF22C55E)
+                            else -> Color.White.copy(alpha = 0.65f)
+                        }
+                        rotate(degrees = -rollDegrees, pivot = Offset(w / 2f, h / 2f)) {
+                            drawLine(levelColor, Offset(w * 0.42f, h / 2f), Offset(w * 0.475f, h / 2f), 2f)
+                            drawLine(levelColor, Offset(w * 0.525f, h / 2f), Offset(w * 0.58f, h / 2f), 2f)
+                        }
+                    }
+                }
+            }
+
+            // Zebra Exposure Warning Overlay
+            val zb = zebraBitmap
+            if (zebraOn && zb != null) {
+                Image(
+                    bitmap = zb.asImageBitmap(),
+                    contentDescription = "Zebra Exposure Warning",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Tap-to-Focus Reticle
+            val fp = tapFocusPos
+            if (fp != null) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.85f),
+                        radius = 34f,
+                        center = fp,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5f)
+                    )
+                    drawCircle(color = Color(0xFFD62218), radius = 4f, center = fp)
+                }
+            }
+
+            // Test Preview Flash
+            if (flashAlpha > 0.01f) {
+                Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
+            }
+
+            // Floating 5x / 10x Focus Zoom Loupe (TopStart inside Viewfinder — ZERO overlap!)
+            AnimatedVisibility(
+                visible = focusZoomActive && loupePlaced && activeCamTab == CameraParamTab.FOCUS,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(top = 10.dp, start = 10.dp),
+                enter = fadeIn(tween(130)) +
+                    scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.58f, stiffness = 480f)),
+                exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.90f)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xD8141518))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 5.dp, vertical = 3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GlassPill(text = "5×", active = loupeZoomLevel == 5, accent = Color(0xFF2B2D32), heightDp = 22, onClick = { loupeZoomLevel = 5 })
+                        GlassPill(text = "10×", active = loupeZoomLevel == 10, accent = Color(0xFF2B2D32), heightDp = 22, onClick = { loupeZoomLevel = 10 })
+                        GlassPill(text = "✕", active = false, accent = Color(0xFF2B2D32), heightDp = 22, onClick = { focusZoomActive = false; loupePlaced = false })
                     }
                     Box(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 5.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xB8000000))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .size(if (isLandscape) 108.dp else 132.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF060608))
+                            .border(1.5.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            "${loupeZoomLevel}× • Tap sky to move",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 8.sp,
-                            color = Color.White
-                        )
+                        val bmp = loupeBitmap
+                        if (bmp != null) {
+                            Image(bitmap = bmp.asImageBitmap(), contentDescription = "Focus Zoom Loupe", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            val lp = loupePeakBitmap
+                            if (focusPeakingOn && lp != null) {
+                                Image(bitmap = lp.asImageBitmap(), contentDescription = "Loupe Focus Peaking", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            }
+                        } else {
+                            Text("Loading...", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = Color.White.copy(alpha = 0.6f))
+                        }
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            drawLine(Color.White.copy(alpha = 0.85f), Offset(cx - 16f, cy), Offset(cx - 4f, cy), 1.6f)
+                            drawLine(Color.White.copy(alpha = 0.85f), Offset(cx + 4f, cy), Offset(cx + 16f, cy), 1.6f)
+                            drawLine(Color.White.copy(alpha = 0.85f), Offset(cx, cy - 16f), Offset(cx, cy - 4f), 1.6f)
+                            drawLine(Color.White.copy(alpha = 0.85f), Offset(cx, cy + 4f), Offset(cx, cy + 16f), 1.6f)
+                        }
                     }
                 }
             }
-        }
 
-        // Tap-to-Focus animated reticle ring
-        tapFocusPos?.let { fp ->
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCircle(
-                    color = Color(0xFF38BDF8),
-                    radius = 34.dp.toPx(),
-                    center = fp,
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2.dp.toPx())
-                )
-                drawCircle(
-                    color = Color(0xFF38BDF8),
-                    radius = 3.dp.toPx(),
-                    center = fp
-                )
-            }
-        }
-
-        // 3. TOP BAR (Anti-Break Zero-Overlap Layout — respects right shutter rail & display cutout)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .displayCutoutPadding()
-                .padding(
-                    start = 12.dp,
-                    end = if (isLandscape) 98.dp else 12.dp,
-                    top = if (isLandscape) 8.dp else 10.dp,
-                    bottom = 6.dp
-                ),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GlassPill(
-                text = "✦ ${selectedPreset.name} ▾",
-                active = presetsOpen,
-                accent = accent,
-                onClick = {
-                    deckMode = BottomDeckMode.NONE
-                    presetsOpen = !presetsOpen
-                }
-            )
-            val topInfoText = if (deckMode == BottomDeckMode.INTERVAL) {
-                val shots = config.targetShots.coerceAtLeast(1)
-                val totalMs = shots * config.intervalMs
-                val mins = (totalMs / 60_000L).coerceAtLeast(1L)
-                val clipS = String.format(Locale.US, "%.1fs", shots / 60f)
-                val endClock = java.text.SimpleDateFormat("hh:mm a", Locale.US)
-                    .format(java.util.Date(System.currentTimeMillis() + totalMs))
-                "${mins}m • $clipS • $endClock"
-            } else {
-                "${if (afAutoMode) "AF" else "MF"} • BAT ${batteryPct}%"
-            }
-            StatusStrip(
-                dotColor = if (thermalWarn) Color(0xFFF59E0B) else if (afAutoMode) Color(0xFF38BDF8) else Color(0xFF22C55E),
-                text = topInfoText
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlassCircle(text = "⌂", onClick = onOpenHome)
-                GlassCircle(text = "◫", onClick = onOpenLibrary)
-                GlassCircle(
-                    text = "▦",
-                    active = gridMode != GridOverlayMode.OFF,
-                    accent = accent,
-                    activeRotationDeg = 90f,
-                    onClick = {
-                        gridMode = if (gridMode == GridOverlayMode.OFF) GridOverlayMode.THIRDS else GridOverlayMode.OFF
-                    }
-                )
-                GlassCircle(
-                    text = "☾",
-                    active = stealthOpen,
-                    accent = accent,
-                    activeRotationDeg = -22f,
-                    onClick = { stealthOpen = true }
-                )
-            }
-        }
-
-        // 3a. Horizontal / Portrait orientation toggle + Landscape Test Preview CTA (zero overlap with Loupe or Bottom Panels!)
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .displayCutoutPadding()
-                .padding(top = if (isLandscape) 46.dp else 50.dp, start = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            GlassPill(
-                text = if (isLandscape) "⟳ PORT" else "⟳ LAND",
-                active = isLandscape,
-                accent = accent,
-                bgOverride = if (isLandscape) accent else null,
-                heightDp = 26,
-                onClick = toggleOrientation
-            )
-            if (isLandscape && (dirtySettings || deckMode == BottomDeckMode.CAMERA)) {
-                GlassPill(
-                    text = "◉ Test",
-                    active = dirtySettings,
-                    accent = accent,
-                    heightDp = 26,
-                    onClick = triggerTestPreview
-                )
-            }
-        }
-
-        // 3b. Compact HISTO + ZEBRA + PEAK Toggle Row & Live Pro Histogram Card (safe-padded left of right rail & cutout)
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .displayCutoutPadding()
-                .padding(
-                    top = if (isLandscape) 48.dp else 56.dp,
-                    end = if (isLandscape) 98.dp else 12.dp
-                ),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GlassPill(
-                    text = if (histoVisible) "HISTO ON" else "HISTO",
-                    active = histoVisible,
-                    accent = Color(0xFF38BDF8),
-                    bgOverride = if (histoVisible) Color(0x4038BDF8) else null,
-                    heightDp = 26,
-                    onClick = { histoVisible = !histoVisible }
-                )
-                GlassPill(
-                    text = if (zebraOn) "ZEBRA ON" else "ZEBRA",
-                    active = zebraOn,
-                    accent = Color(0xFFFF4D1A),
-                    bgOverride = if (zebraOn) Color(0x48FF4D1A) else null,
-                    heightDp = 26,
-                    fixedWidthDp = 72,
-                    onClick = { zebraOn = !zebraOn }
-                )
-                GlassPill(
-                    text = if (focusPeakingOn) "PEAK ${focusSharpnessPct}%" else "PEAK",
-                    active = focusPeakingOn,
-                    accent = Color(0xFF22C55E),
-                    bgOverride = if (focusPeakingOn) Color(0x4022C55E) else null,
-                    heightDp = 26,
-                    fixedWidthDp = 76,
-                    tabularNums = true,
-                    onClick = { focusPeakingOn = !focusPeakingOn }
-                )
-            }
-
+            // Live Pro Histogram Card (TopEnd inside Viewfinder)
             if (histoVisible) {
                 val bins = liveHistogram
                 val totalSum = bins.sum().toFloat().coerceAtLeast(1f)
@@ -1430,252 +1185,359 @@ fun CaptureSetupScreen(
                 val overPct = if (zebraOn) zebraOverPct else (bins.takeLast(4).sum() * 100f / totalSum)
                 val isOverWarn = overPct >= 2.0f
                 val isUnderWarn = underPct >= 10.0f
-
                 Column(
                     modifier = Modifier
-                        .width(176.dp)
+                        .align(Alignment.TopEnd)
+                        .padding(top = 10.dp, end = 10.dp)
+                        .width(164.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xCC090A0E))
+                        .background(Color(0xCC0E0F11))
                         .border(
                             1.dp,
                             when {
-                                isOverWarn -> Color(0x99FF4D1A)
-                                isUnderWarn -> Color(0x9938BDF8)
+                                isOverWarn -> Color(0xFFD62218)
+                                isUnderWarn -> Color(0xFF38BDF8)
                                 else -> Color.White.copy(alpha = 0.16f)
                             },
                             RoundedCornerShape(14.dp)
                         )
-                        .padding(horizontal = 8.dp, vertical = 7.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("LUMA", fontFamily = FontFamily.Monospace, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.75f))
                         Text(
-                            text = String.format(Locale.US, "U %.1f%%", underPct),
+                            if (isOverWarn) "CLIP ${String.format(Locale.US, "%.1f%%", overPct)}" else "SAFE",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 8.5.sp,
+                            fontSize = 8.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isUnderWarn) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.65f)
-                        )
-                        Text(
-                            text = when {
-                                isOverWarn -> "OVER!"
-                                isUnderWarn -> "DARK!"
-                                else -> "SAFE"
-                            },
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = when {
-                                isOverWarn -> Color(0xFFFF4D1A)
-                                isUnderWarn -> Color(0xFF38BDF8)
-                                else -> Color(0xFF22C55E)
-                            }
-                        )
-                        Text(
-                            text = String.format(Locale.US, "O %.1f%%", overPct),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isOverWarn) Color(0xFFFF4D1A) else Color.White.copy(alpha = 0.65f)
+                            color = if (isOverWarn) Color(0xFFD62218) else Color(0xFF22C55E)
                         )
                     }
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                    ) {
-                        val w = size.width
-                        val h = size.height
-                        if (bins.isNotEmpty()) {
-                            val maxV = (bins.maxOrNull() ?: 1).toFloat().coerceAtLeast(1f)
-                            val bw = w / bins.size.toFloat()
-                            for (i in bins.indices) {
-                                val bh = ((bins[i] / maxV) * (h - 2f)).coerceAtLeast(1f)
-                                val barColor = when {
-                                    i >= bins.size - 4 -> Color(0xFFFF4D1A) // Highlight clip warning
-                                    i < 4 -> Color(0xFF38BDF8)             // Shadow crush warning
-                                    else -> Color.White.copy(alpha = 0.78f)
-                                }
-                                drawRect(
-                                    color = barColor,
-                                    topLeft = Offset(i * bw, h - bh),
-                                    size = androidx.compose.ui.geometry.Size(bw * 0.9f, bh)
-                                )
-                            }
+                    Canvas(modifier = Modifier.fillMaxWidth().height(38.dp)) {
+                        val maxBin = (bins.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
+                        val bw = size.width / bins.size.coerceAtLeast(1)
+                        bins.forEachIndexed { idx, v ->
+                            val bh = (v / maxBin) * size.height
+                            drawRect(
+                                color = when {
+                                    idx >= bins.size - 4 -> Color(0xFFD62218)
+                                    idx < 4 -> Color(0xFF38BDF8)
+                                    else -> Color.White.copy(alpha = 0.80f)
+                                },
+                                topLeft = Offset(idx * bw, size.height - bh),
+                                size = androidx.compose.ui.geometry.Size(bw * 0.88f, bh)
+                            )
                         }
                     }
                 }
             }
-        }
 
-        // 4. BOTTOM AREA — VELOCITY LAPSE 3-SLOT STRUCTURE (EXACT 50% CENTER SHUTTER!)
-        if (!isLandscape) {
-            Column(
+            // Ultra-Clean Viewfinder Bottom Utility Bar (LAND/PORT, HISTO, ZEBRA | PEAK, Test)
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000))))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Floating Test Preview CTA (appears when settings change or camera panel is open)
-                if (dirtySettings || deckMode == BottomDeckMode.CAMERA) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     GlassPill(
-                        text = "◉ Test Preview",
-                        active = dirtySettings,
-                        accent = accent,
-                        heightDp = 30,
-                        onClick = triggerTestPreview
+                        text = if (isLandscape) "⟳ PORT" else "⟳ LAND",
+                        active = isLandscape,
+                        accent = Color(0xFF2B2D32),
+                        heightDp = 24,
+                        onClick = toggleOrientation
+                    )
+                    GlassPill(
+                        text = "HISTO",
+                        active = histoVisible,
+                        accent = Color(0xFF38BDF8),
+                        bgOverride = if (histoVisible) Color(0x4538BDF8) else Color(0x880E0F11),
+                        heightDp = 24,
+                        onClick = { histoVisible = !histoVisible }
+                    )
+                    GlassPill(
+                        text = if (zebraOn) "ZEBRA" else "ZEBRA",
+                        active = zebraOn,
+                        accent = Color(0xFFD62218),
+                        bgOverride = if (zebraOn) Color(0x55D62218) else Color(0x880E0F11),
+                        heightDp = 24,
+                        onClick = { zebraOn = !zebraOn }
                     )
                 }
-
-                // Expandable Intervalometer Panel (120Hz Spring Bounce!)
-                AnimatedVisibility(
-                    visible = deckMode == BottomDeckMode.INTERVAL,
-                    enter = fadeIn(tween(130)) +
-                        scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
-                        slideInVertically(animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { it / 3 },
-                    exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f) + slideOutVertically { it / 4 }
-                ) {
-                    intervalometerPanel(Modifier.fillMaxWidth())
-                }
-
-                // Expandable Camera Settings Panel (120Hz Spring Bounce!)
-                AnimatedVisibility(
-                    visible = deckMode == BottomDeckMode.CAMERA,
-                    enter = fadeIn(tween(130)) +
-                        scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
-                        slideInVertically(animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { it / 3 },
-                    exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f) + slideOutVertically { it / 4 }
-                ) {
-                    cameraPanel(Modifier.fillMaxWidth())
-                }
-
-                // 3-SLOT SYMMETRIC BOTTOM DOCK: [⏱ Interval]  [SHUTTER]  [📷 Camera]
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (dirtySettings) {
                         GlassPill(
-                            text = "⏱ Interval",
-                            active = deckMode == BottomDeckMode.INTERVAL,
-                            accent = accent,
-                            heightDp = 38,
-                            onClick = {
-                                presetsOpen = false
-                                deckMode = if (deckMode == BottomDeckMode.INTERVAL) BottomDeckMode.NONE else BottomDeckMode.INTERVAL
-                            }
+                            text = "◉ Test",
+                            active = true,
+                            accent = Color(0xFF2B2D32),
+                            heightDp = 24,
+                            onClick = triggerTestPreview
                         )
                     }
+                    GlassPill(
+                        text = if (focusPeakingOn) "PEAK ${focusSharpnessPct}%" else "PEAK",
+                        active = focusPeakingOn,
+                        accent = Color(0xFF22C55E),
+                        bgOverride = if (focusPeakingOn) Color(0x4022C55E) else Color(0x880E0F11),
+                        heightDp = 24,
+                        fixedWidthDp = 70,
+                        tabularNums = true,
+                        onClick = { focusPeakingOn = !focusPeakingOn }
+                    )
+                }
+            }
+        }
+    }
 
+    // Reusable Top Matte Hardware Bar: [⌂ | ☾]   [ ✦ PRESET ▾ • BAT ]   [▦ | ◫]
+    val topHardwareBar: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left Dual Hardware Well: Home + OLED Stealth Dim
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF17181B))
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(999.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlassCircle(text = "⌂", sizeDp = 30, onClick = onOpenHome)
+                GlassCircle(
+                    text = "☾",
+                    active = stealthOpen,
+                    accent = Color(0xFF2B2D32),
+                    sizeDp = 30,
+                    activeRotationDeg = -22f,
+                    onClick = { stealthOpen = true }
+                )
+            }
+
+            // Center Segmented Preset + Battery Well
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF17181B))
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(999.dp))
+                    .bouncyClick(pressedScale = 0.94f) { presetsOpen = !presetsOpen }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = selectedPreset.name.uppercase(Locale.US),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 1
+                )
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(if (thermalWarn) Color(0xFFF59E0B) else if (afAutoMode) Color(0xFF38BDF8) else Color(0xFF22C55E))
+                )
+                Text(
+                    text = "${batteryPct}%",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.65f)
+                )
+            }
+
+            // Right Dual Hardware Well: Grid + Library/Export
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF17181B))
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(999.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlassCircle(
+                    text = "▦",
+                    active = gridMode != GridOverlayMode.OFF,
+                    accent = Color(0xFF2B2D32),
+                    sizeDp = 30,
+                    activeRotationDeg = 90f,
+                    onClick = {
+                        gridMode = if (gridMode == GridOverlayMode.OFF) GridOverlayMode.THIRDS else GridOverlayMode.OFF
+                    }
+                )
+                GlassCircle(text = "◫", sizeDp = 30, onClick = onOpenLibrary)
+            }
+        }
+    }
+
+    // Reusable Middle Hardware Selector Row: [4.0s]  [ SS | ISO | EV | WB | MF ]  [450F]
+    val middleSelectorRow: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlassPill(
+                text = String.format(Locale.US, "%.1fs", baseIntervalSec),
+                active = deckMode == BottomDeckMode.INTERVAL,
+                accent = Color(0xFF2B2D32),
+                bgOverride = if (deckMode == BottomDeckMode.INTERVAL) Color(0xFF2B2D32) else Color(0xFF17181B),
+                heightDp = 30,
+                onClick = {
+                    presetsOpen = false
+                    deckMode = if (deckMode == BottomDeckMode.INTERVAL) BottomDeckMode.NONE else BottomDeckMode.INTERVAL
+                }
+            )
+
+            // Center Matte Hardware Ring: SS | ISO | EV | WB | MF
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF17181B))
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 3.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CameraParamTab.entries.forEach { tab ->
+                    val isSel = deckMode != BottomDeckMode.INTERVAL && tab == activeCamTab
+                    val tabBg by animateColorAsState(
+                        targetValue = if (isSel) Color(0xFF2B2D32) else Color.Transparent,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+                        label = "hwRingBg"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(tabBg)
+                            .border(
+                                1.dp,
+                                if (isSel) Color.White.copy(alpha = 0.24f) else Color.Transparent,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .bouncyClick(pressedScale = 0.90f) {
+                                presetsOpen = false
+                                deckMode = BottomDeckMode.NONE
+                                activeCamTab = tab
+                            }
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tab.shortLabel,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isSel) Color.White else Color(0xFF838892),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            GlassPill(
+                text = if (config.targetShots > 0) "${config.targetShots}F" else "∞",
+                active = deckMode == BottomDeckMode.INTERVAL,
+                accent = Color(0xFF2B2D32),
+                bgOverride = if (deckMode == BottomDeckMode.INTERVAL) Color(0xFF2B2D32) else Color(0xFF17181B),
+                heightDp = 30,
+                onClick = {
+                    presetsOpen = false
+                    deckMode = if (deckMode == BottomDeckMode.INTERVAL) BottomDeckMode.NONE else BottomDeckMode.INTERVAL
+                }
+            )
+        }
+    }
+
+    // ==================== MAIN MATTE HARDWARE CHASSIS ====================
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0E0F11))
+    ) {
+        if (!isLandscape) {
+            // PORTRAIT MATTE HARDWARE CAMERA CHASSIS (Top Bar -> Inset Viewfinder -> SS/ISO/EV/WB/MF Ring -> Recessed Dial Bay -> Matte Red Stadium Shutter)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .displayCutoutPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                topHardwareBar()
+                hardwareViewfinder(Modifier.fillMaxWidth().weight(1f))
+                middleSelectorRow()
+                if (deckMode == BottomDeckMode.INTERVAL) {
+                    intervalometerPanel(Modifier.fillMaxWidth())
+                } else {
+                    cameraPanel(Modifier.fillMaxWidth())
+                }
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                     ShutterButton(
                         ringColor = palette.shutterRing,
                         coreColor = palette.shutterCore,
                         onClick = {
-                            deckMode = BottomDeckMode.NONE
                             presetsOpen = false
                             preShootConfirmOpen = true
                         }
                     )
-
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                        GlassPill(
-                            text = "⚙ Camera",
-                            active = deckMode == BottomDeckMode.CAMERA,
-                            accent = accent,
-                            heightDp = 38,
-                            onClick = {
-                                presetsOpen = false
-                                deckMode = if (deckMode == BottomDeckMode.CAMERA) BottomDeckMode.NONE else BottomDeckMode.CAMERA
-                            }
-                        )
-                    }
                 }
             }
         } else {
-            // ---------- LANDSCAPE LAYOUT (Simulation-verified zero-overlap across Loupe, Histogram, Panels & Rail!) ----------
-            val loupeShowing = focusZoomActive && loupePlaced && deckMode == BottomDeckMode.CAMERA && activeCamTab == CameraParamTab.FOCUS
-            AnimatedVisibility(
-                visible = deckMode == BottomDeckMode.INTERVAL,
+            // LANDSCAPE MATTE HARDWARE MONITOR CHASSIS (Left: Top Bar + Unobstructed Viewfinder | Right: Dedicated Matte Control Column)
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
+                    .fillMaxSize()
                     .displayCutoutPadding()
-                    .padding(bottom = 8.dp, start = 16.dp, end = 98.dp)
-                    .widthIn(max = 430.dp),
-                enter = fadeIn(tween(130)) +
-                    scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
-                    slideInVertically(animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { it / 3 },
-                exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                intervalometerPanel(Modifier.fillMaxWidth())
-            }
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    topHardwareBar()
+                    hardwareViewfinder(Modifier.fillMaxWidth().weight(1f))
+                }
 
-            AnimatedVisibility(
-                visible = deckMode == BottomDeckMode.CAMERA,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .displayCutoutPadding()
-                    .padding(
-                        bottom = 8.dp,
-                        start = if (loupeShowing) 144.dp else 16.dp,
-                        end = 98.dp
+                Column(
+                    modifier = Modifier.width(256.dp).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    middleSelectorRow()
+                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                        if (deckMode == BottomDeckMode.INTERVAL) {
+                            intervalometerPanel(Modifier.fillMaxWidth())
+                        } else {
+                            cameraPanel(Modifier.fillMaxWidth())
+                        }
+                    }
+                    ShutterButton(
+                        ringColor = palette.shutterRing,
+                        coreColor = palette.shutterCore,
+                        onClick = {
+                            presetsOpen = false
+                            preShootConfirmOpen = true
+                        }
                     )
-                    .widthIn(max = 430.dp),
-                enter = fadeIn(tween(130)) +
-                    scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
-                    slideInVertically(animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { it / 3 },
-                exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f)
-            ) {
-                cameraPanel(Modifier.fillMaxWidth())
-            }
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .displayCutoutPadding()
-                    .padding(end = 12.dp, top = 12.dp, bottom = 12.dp)
-                    .width(76.dp),
-                verticalArrangement = Arrangement.SpaceEvenly,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                GlassCircle(
-                    text = "⏱",
-                    active = deckMode == BottomDeckMode.INTERVAL,
-                    accent = accent,
-                    sizeDp = 42,
-                    activeRotationDeg = -18f,
-                    onClick = {
-                        presetsOpen = false
-                        deckMode = if (deckMode == BottomDeckMode.INTERVAL) BottomDeckMode.NONE else BottomDeckMode.INTERVAL
-                    }
-                )
-                ShutterButton(
-                    ringColor = palette.shutterRing,
-                    coreColor = palette.shutterCore,
-                    onClick = {
-                        deckMode = BottomDeckMode.NONE
-                        presetsOpen = false
-                        preShootConfirmOpen = true
-                    }
-                )
-                GlassCircle(
-                    text = "⚙",
-                    active = deckMode == BottomDeckMode.CAMERA,
-                    accent = accent,
-                    sizeDp = 42,
-                    activeRotationDeg = 60f,
-                    onClick = {
-                        presetsOpen = false
-                        deckMode = if (deckMode == BottomDeckMode.CAMERA) BottomDeckMode.NONE else BottomDeckMode.CAMERA
-                    }
-                )
+                }
             }
         }
 
@@ -2160,43 +2022,48 @@ private fun StatusStrip(dotColor: Color, text: String) {
 private fun ShutterButton(ringColor: Color, coreColor: Color, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val ringScale by animateFloatAsState(
+    val pillScale by animateFloatAsState(
         targetValue = if (isPressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.50f, stiffness = 540f),
-        label = "shutterRingScale"
+        animationSpec = spring(dampingRatio = 0.48f, stiffness = 540f),
+        label = "matteShutterScale"
     )
-    val coreScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.78f else 1f,
-        animationSpec = spring(dampingRatio = 0.42f, stiffness = 520f),
-        label = "shutterCoreScale"
+    val dotScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.80f else 1f,
+        animationSpec = spring(dampingRatio = 0.44f, stiffness = 520f),
+        label = "matteDotScale"
+    )
+    val matteFill by animateColorAsState(
+        targetValue = if (isPressed) Color(0xFFBD1D14) else Color(0xFFD62218),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 650f),
+        label = "matteRedFill"
     )
     Box(
         modifier = Modifier
-            .size(66.dp)
+            .width(148.dp)
+            .height(50.dp)
             .graphicsLayer {
-                scaleX = ringScale
-                scaleY = ringScale
+                scaleX = pillScale
+                scaleY = pillScale
             }
-            .clip(CircleShape)
-            .border(3.dp, ringColor, CircleShape)
-            .background(Color(0x33000000))
+            .clip(RoundedCornerShape(999.dp))
+            .background(matteFill)
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
-            )
-            .padding(5.dp),
+            ),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .size(13.dp)
                 .graphicsLayer {
-                    scaleX = coreScale
-                    scaleY = coreScale
+                    scaleX = dotScale
+                    scaleY = dotScale
                 }
                 .clip(CircleShape)
-                .background(coreColor)
+                .background(Color(0xFF0E0F11))
         )
     }
 }

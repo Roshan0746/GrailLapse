@@ -29,9 +29,9 @@ data class SkinPalette(
 )
 
 object GrailColors {
-    val Black = Color(0xFF000000)
-    val Surface = Color(0xFF0D0F12)
-    val SurfaceElevated = Color(0xFF16191F)
+    val Black = Color(0xFF0E0F11)
+    val Surface = Color(0xFF17181B)
+    val SurfaceElevated = Color(0xFF23252A)
     val Border = Color(0xFF23272F)
     val TextPrimary = Color(0xFFF4F6F8)
     val TextSecondary = Color(0xFF9AA3AF)
@@ -79,13 +79,13 @@ object GrailColors {
             shutterCore = Color(0xFFEF4444)
         )
         CameraUiSkin.ASTRO -> SkinPalette(
-            accent = Color(0xFFFF4D1A),
+            accent = Color(0xFFD62218),
             accentText = Color.White,
-            hudBg = Color(0x990A0A0E),
-            barBg = Color.Black,
+            hudBg = Color(0xFF17181B),
+            barBg = Color(0xFF0E0F11),
             textPrimary = Color(0xFFF5F5F7),
-            shutterRing = Color(0xFFFFFFFF),
-            shutterCore = Color(0xFFFF4D1A)
+            shutterRing = Color(0x26FFFFFF),
+            shutterCore = Color(0xFFD62218)
         )
     }
 }
