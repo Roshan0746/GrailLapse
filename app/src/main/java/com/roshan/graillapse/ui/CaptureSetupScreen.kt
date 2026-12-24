@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -115,6 +116,8 @@ import com.roshan.graillapse.ui.components.SmoothTickRuler
 import com.roshan.graillapse.ui.components.CameraSkyPhasePill
 import com.roshan.graillapse.ui.components.DirectFramesInputDialog
 import com.roshan.graillapse.ui.components.FramesControlRow
+import com.roshan.graillapse.ui.components.TapToPreviewCenterPill
+import com.roshan.graillapse.ui.components.TestExposureCountdown
 import com.roshan.graillapse.ui.components.bouncyClick
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GrailColors
@@ -1171,6 +1174,32 @@ fun CaptureSetupScreen(
                 Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
             }
 
+            // Conflict-free Center Tap-to-Preview Pill (auto-hides on MF/Loupe/Histo/Zebra/Peak & overlays)
+            val showCenterPreviewPill = !testPreviewOpen &&
+                !preShootConfirmOpen &&
+                !presetsOpen &&
+                !stealthOpen &&
+                activeCamTab != CameraParamTab.FOCUS &&
+                !focusZoomActive &&
+                !histoVisible &&
+                !zebraOn &&
+                !focusPeakingOn &&
+                (dirtySettings || (liveLuma < 28f && config.startExposureNs >= 500_000_000L))
+            AnimatedVisibility(
+                visible = showCenterPreviewPill,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(y = 52.dp),
+                enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.92f),
+                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.94f)
+            ) {
+                TapToPreviewCenterPill(
+                    shutterLabel = ExposureFormat.formatShutter(config.startExposureNs),
+                    iso = config.baseIso,
+                    onClick = triggerTestPreview
+                )
+            }
+
             // Sky Brain Live Phase Pill + 10s auto-minimizing Next-Event Mini-Log
             if (skySnapshot != null && !(focusZoomActive && loupePlaced && activeCamTab == CameraParamTab.FOCUS)) {
                 CameraSkyPhasePill(
@@ -1331,15 +1360,14 @@ fun CaptureSetupScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (dirtySettings) {
-                        GlassPill(
-                            text = "◉ Test",
-                            active = true,
-                            accent = Color(0xFF2B2D32),
-                            heightDp = 24,
-                            onClick = triggerTestPreview
-                        )
-                    }
+                    GlassPill(
+                        text = "◉ Test",
+                        active = dirtySettings,
+                        accent = if (dirtySettings) Color(0xFFD62218) else Color(0xFF2B2D32),
+                        bgOverride = if (dirtySettings) Color(0x55D62218) else Color(0x880E0F11),
+                        heightDp = 24,
+                        onClick = triggerTestPreview
+                    )
                     GlassPill(
                         text = if (focusPeakingOn) "PEAK ${focusSharpnessPct}%" else "PEAK",
                         active = focusPeakingOn,
@@ -1666,19 +1694,11 @@ fun CaptureSetupScreen(
             ) {
                 when {
                     testPreviewLoading -> {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp)
-                            Text(
-                                "Capturing test preview (${ExposureFormat.formatShutter(config.startExposureNs)})...",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.85f)
-                            )
-                        }
+                        TestExposureCountdown(
+                            exposureNs = config.startExposureNs,
+                            accentColor = accent,
+                            modifier = Modifier.align(Alignment.Center)
+                        )
                     }
                     testPreviewBitmap != null -> {
                         val safeBmp = testPreviewBitmap
