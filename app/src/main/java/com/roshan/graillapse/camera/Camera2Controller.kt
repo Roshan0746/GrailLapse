@@ -63,7 +63,7 @@ class Camera2Controller(private val context: Context) {
     @Volatile private var currentExposureNs: Long = 10_000_000L
     @Volatile private var currentIso: Int = 100
     @Volatile private var currentFocusDist: Float = 0f
-    @Volatile private var awbLocked: Boolean = true
+    @Volatile private var awbLocked: Boolean = false
     @Volatile private var wbKelvin: Int = 0
     @Volatile private var aeAutoMode: Boolean = true // Native-camera-style Live AE on launch
     @Volatile private var afAutoMode: Boolean = true // Native-camera-style Continuous AF on launch
@@ -554,17 +554,108 @@ class Camera2Controller(private val context: Context) {
             )
         }
 
+        val chars = characteristics
         if (wbKelvin in 2800..8000) {
             builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
             builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CaptureRequest.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
             builder.set(CaptureRequest.COLOR_CORRECTION_GAINS, kelvinToRggb(wbKelvin))
         } else {
+            // Keep AWB unlocked in live preview so it converges immediately to indoor/sky light
+            // instead of freezing the raw uncalibrated green tint from frame 0.
             builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
-            builder.set(CaptureRequest.CONTROL_AWB_LOCK, awbLocked)
+            builder.set(CaptureRequest.CONTROL_AWB_LOCK, if (isStillCapture || !aeAutoMode) awbLocked else false)
+            builder.set(
+                CaptureRequest.COLOR_CORRECTION_MODE,
+                if (supportsKeyMode(chars, CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES, CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY)) {
+                    CaptureRequest.COLOR_CORRECTION_MODE_HIGH_QUALITY
+                } else {
+                    CaptureRequest.COLOR_CORRECTION_MODE_FAST
+                }
+            )
         }
-        builder.set(CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE, CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_FAST)
-        builder.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_FAST)
-        builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_FAST)
+
+        // Native-camera-grade ISP pipeline: crisp edges, rich tonemap, clean shadows, neutral lens shading
+        builder.set(
+            CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,
+            if (supportsKeyMode(chars, CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES, CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO)) {
+                CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO
+            } else {
+                CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ
+            }
+        )
+        builder.set(
+            CaptureRequest.EDGE_MODE,
+            pickBestMode(
+                chars,
+                CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES,
+                CaptureRequest.EDGE_MODE_HIGH_QUALITY,
+                CaptureRequest.EDGE_MODE_FAST
+            )
+        )
+        builder.set(
+            CaptureRequest.NOISE_REDUCTION_MODE,
+            pickBestMode(
+                chars,
+                CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
+                CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY,
+                CaptureRequest.NOISE_REDUCTION_MODE_FAST
+            )
+        )
+        builder.set(
+            CaptureRequest.TONEMAP_MODE,
+            pickBestMode(
+                chars,
+                CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES,
+                CaptureRequest.TONEMAP_MODE_HIGH_QUALITY,
+                CaptureRequest.TONEMAP_MODE_FAST
+            )
+        )
+        builder.set(
+            CaptureRequest.SHADING_MODE,
+            pickBestMode(
+                chars,
+                CameraCharacteristics.SHADING_AVAILABLE_MODES,
+                CaptureRequest.SHADING_MODE_HIGH_QUALITY,
+                CaptureRequest.SHADING_MODE_FAST
+            )
+        )
+        builder.set(
+            CaptureRequest.HOT_PIXEL_MODE,
+            pickBestMode(
+                chars,
+                CameraCharacteristics.HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES,
+                CaptureRequest.HOT_PIXEL_MODE_HIGH_QUALITY,
+                CaptureRequest.HOT_PIXEL_MODE_FAST
+            )
+        )
+        builder.set(
+            CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE,
+            pickBestMode(
+                chars,
+                CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES,
+                CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY,
+                CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_FAST
+            )
+        )
+    }
+
+    private fun supportsKeyMode(
+        chars: CameraCharacteristics?,
+        key: CameraCharacteristics.Key<IntArray>,
+        desired: Int
+    ): Boolean {
+        val modes = chars?.get(key) ?: return false
+        return modes.contains(desired)
+    }
+
+    private fun pickBestMode(
+        chars: CameraCharacteristics?,
+        key: CameraCharacteristics.Key<IntArray>,
+        preferred: Int,
+        fallback: Int
+    ): Int {
+        val modes = chars?.get(key) ?: return fallback
+        return if (modes.contains(preferred)) preferred else fallback
     }
 
     fun closeCamera() {

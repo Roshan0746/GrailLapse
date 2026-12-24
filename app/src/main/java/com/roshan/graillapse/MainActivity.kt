@@ -911,7 +911,7 @@ private fun buildConfigFromPreset(
         maxIso = preset.maxIso.coerceIn(minIso, maxIso),
         targetLuma = preset.targetLuma,
         focusDistanceDiopters = if (preset.focusInfinity) 0f else (lens?.minFocusDistanceDiopters ?: 0f) * 0.25f,
-        awbLocked = true,
+        awbLocked = false,
         captureRaw = preset.captureRawWhenSupported && (lens?.supportsRaw == true)
     )
 }
