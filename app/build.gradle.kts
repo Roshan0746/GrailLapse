@@ -12,8 +12,8 @@ android {
         applicationId = "com.roshan.graillapse"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "4.4.1"
+        versionCode = 38
+        versionName = "4.5.0"
 
         vectorDrawables {
             useSupportLibrary = true

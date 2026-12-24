@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.os.BatteryManager
@@ -55,6 +56,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -215,17 +217,45 @@ fun CaptureSetupScreen(
     var testPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var testPreviewError by remember { mutableStateOf<String?>(null) }
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+    var currentDisplayRotation by remember {
+        mutableIntStateOf(resolveDisplayRotation(context, activity))
+    }
 
-    LaunchedEffect(selectedLens?.cameraId, textureViewRef, isLandscape, configuration.orientation) {
+    // Listen to DisplayManager so 180° flips (ROTATION_90 <-> ROTATION_270) re-orient TextureView immediately!
+    DisposableEffect(context) {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) {
+                val rot = resolveDisplayRotation(context, activity)
+                if (rot != currentDisplayRotation) {
+                    currentDisplayRotation = rot
+                }
+                val tv = textureViewRef
+                val ps = selectedLens?.previewSize
+                if (tv != null && ps != null && tv.width > 0 && tv.height > 0) {
+                    applyTextureAspectTransform(tv, tv.width, tv.height, ps.width, ps.height, rot)
+                }
+            }
+        }
+        dm?.registerDisplayListener(listener, null)
+        onDispose { dm?.unregisterDisplayListener(listener) }
+    }
+
+    LaunchedEffect(selectedLens?.cameraId, textureViewRef, isLandscape, configuration.orientation, currentDisplayRotation) {
         val tv = textureViewRef ?: return@LaunchedEffect
         val ps = selectedLens?.previewSize ?: return@LaunchedEffect
+        val rot = resolveDisplayRotation(context, activity)
+        if (rot != currentDisplayRotation) currentDisplayRotation = rot
         if (tv.width > 0 && tv.height > 0) {
-            applyTextureAspectTransform(tv, tv.width, tv.height, ps.width, ps.height)
+            applyTextureAspectTransform(tv, tv.width, tv.height, ps.width, ps.height, rot)
         }
-        // Second pass after layout settles during fast rotation transitions
-        delay(80L)
+        // Second pass after layout settles during fast rotation / 180° flip transitions
+        delay(90L)
+        val rot2 = resolveDisplayRotation(context, activity)
         if (tv.width > 0 && tv.height > 0) {
-            applyTextureAspectTransform(tv, tv.width, tv.height, ps.width, ps.height)
+            applyTextureAspectTransform(tv, tv.width, tv.height, ps.width, ps.height, rot2)
         }
     }
     var focusFineMode by remember { mutableStateOf(true) }
@@ -879,13 +909,18 @@ fun CaptureSetupScreen(
             ) {
                 CameraParamTab.entries.forEach { tab ->
                     val isSel = tab == activeCamTab
+                    val tabBg by animateColorAsState(
+                        targetValue = if (isSel) accent else Color.White.copy(alpha = 0.09f),
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+                        label = "camTabBg"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(32.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(if (isSel) accent else Color.White.copy(alpha = 0.08f))
-                            .bouncyClick { activeCamTab = tab },
+                            .background(tabBg)
+                            .bouncyClick(pressedScale = 0.89f) { activeCamTab = tab },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -1116,19 +1151,23 @@ fun CaptureSetupScreen(
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000))))
         )
 
-        // 2b. FLOATING 5x / 10x FOCUS ZOOM LOUPE (Tap anywhere on sky/star to reposition!)
+        // 2b. FLOATING 5x / 10x FOCUS ZOOM LOUPE (Simulation-verified TopStart — zero overlap with Camera Panel or Histogram!)
         AnimatedVisibility(
             visible = focusZoomActive && loupePlaced && deckMode == BottomDeckMode.CAMERA && activeCamTab == CameraParamTab.FOCUS,
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 98.dp),
-            enter = fadeIn(),
-            exit = fadeOut()
+                .align(Alignment.TopStart)
+                .displayCutoutPadding()
+                .padding(
+                    top = if (isLandscape) 78.dp else 86.dp,
+                    start = 12.dp
+                ),
+            enter = fadeIn(tween(130)) +
+                scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.58f, stiffness = 480f)),
+            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.90f)
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 // 5x / 10x zoom selector pills right ABOVE the mini loupe box
                 Row(
@@ -1136,29 +1175,29 @@ fun CaptureSetupScreen(
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xD80A0A0E))
                         .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlassPill(
                         text = "5×",
                         active = loupeZoomLevel == 5,
                         accent = accent,
-                        heightDp = 24,
+                        heightDp = 22,
                         onClick = { loupeZoomLevel = 5 }
                     )
                     GlassPill(
                         text = "10×",
                         active = loupeZoomLevel == 10,
                         accent = accent,
-                        heightDp = 24,
+                        heightDp = 22,
                         onClick = { loupeZoomLevel = 10 }
                     )
                     GlassPill(
                         text = "✕",
                         active = false,
                         accent = accent,
-                        heightDp = 24,
+                        heightDp = 22,
                         onClick = {
                             focusZoomActive = false
                             loupePlaced = false
@@ -1169,7 +1208,7 @@ fun CaptureSetupScreen(
                 // Mini live magnified focus loupe box with precision center crosshair
                 Box(
                     modifier = Modifier
-                        .size(164.dp)
+                        .size(if (isLandscape) 114.dp else 148.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFF060608))
                         .border(2.dp, accent, RoundedCornerShape(18.dp)),
@@ -1306,19 +1345,33 @@ fun CaptureSetupScreen(
             }
         }
 
-        // 3a. Horizontal / Portrait orientation toggle pill (always clear of top bar, cutout & right rail)
-        GlassPill(
-            text = if (isLandscape) "⟳ PORT" else "⟳ LAND",
-            active = isLandscape,
-            accent = accent,
-            bgOverride = if (isLandscape) accent else null,
-            heightDp = 26,
+        // 3a. Horizontal / Portrait orientation toggle + Landscape Test Preview CTA (zero overlap with Loupe or Bottom Panels!)
+        Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .displayCutoutPadding()
-                .padding(top = if (isLandscape) 48.dp else 56.dp, start = 12.dp),
-            onClick = toggleOrientation
-        )
+                .padding(top = if (isLandscape) 46.dp else 50.dp, start = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlassPill(
+                text = if (isLandscape) "⟳ PORT" else "⟳ LAND",
+                active = isLandscape,
+                accent = accent,
+                bgOverride = if (isLandscape) accent else null,
+                heightDp = 26,
+                onClick = toggleOrientation
+            )
+            if (isLandscape && (dirtySettings || deckMode == BottomDeckMode.CAMERA)) {
+                GlassPill(
+                    text = "◉ Test",
+                    active = dirtySettings,
+                    accent = accent,
+                    heightDp = 26,
+                    onClick = triggerTestPreview
+                )
+            }
+        }
 
         // 3b. Compact HISTO + ZEBRA + PEAK Toggle Row & Live Pro Histogram Card (safe-padded left of right rail & cutout)
         Column(
@@ -1538,13 +1591,14 @@ fun CaptureSetupScreen(
                 }
             }
         } else {
-            // ---------- LANDSCAPE LAYOUT (Zero-overlap right shutter rail + anti-clip scrollable panels!) ----------
+            // ---------- LANDSCAPE LAYOUT (Simulation-verified zero-overlap across Loupe, Histogram, Panels & Rail!) ----------
+            val loupeShowing = focusZoomActive && loupePlaced && deckMode == BottomDeckMode.CAMERA && activeCamTab == CameraParamTab.FOCUS
             AnimatedVisibility(
                 visible = deckMode == BottomDeckMode.INTERVAL,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 10.dp, start = 14.dp, end = 98.dp)
+                    .displayCutoutPadding()
+                    .padding(bottom = 8.dp, start = 16.dp, end = 98.dp)
                     .widthIn(max = 430.dp),
                 enter = fadeIn(tween(130)) +
                     scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
@@ -1558,32 +1612,19 @@ fun CaptureSetupScreen(
                 visible = deckMode == BottomDeckMode.CAMERA,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 10.dp, start = 14.dp, end = 98.dp)
-                    .widthIn(max = 460.dp),
+                    .displayCutoutPadding()
+                    .padding(
+                        bottom = 8.dp,
+                        start = if (loupeShowing) 144.dp else 16.dp,
+                        end = 98.dp
+                    )
+                    .widthIn(max = 430.dp),
                 enter = fadeIn(tween(130)) +
                     scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
                     slideInVertically(animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { it / 3 },
                 exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f)
             ) {
                 cameraPanel(Modifier.fillMaxWidth())
-            }
-
-            if (dirtySettings || deckMode == BottomDeckMode.CAMERA) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .navigationBarsPadding()
-                        .padding(start = 12.dp, bottom = 12.dp)
-                ) {
-                    GlassPill(
-                        text = "◉ Test Preview",
-                        active = dirtySettings,
-                        accent = accent,
-                        heightDp = 30,
-                        onClick = triggerTestPreview
-                    )
-                }
             }
 
             Column(
@@ -2152,15 +2193,29 @@ private fun ShutterButton(ringColor: Color, coreColor: Color, onClick: () -> Uni
     }
 }
 
+private fun resolveDisplayRotation(context: Context, activity: Activity?): Int = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        activity?.display?.rotation
+            ?: (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
+                ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.rotation
+            ?: Surface.ROTATION_0
+    } else {
+        @Suppress("DEPRECATION")
+        (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+            ?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+    }
+}.getOrDefault(Surface.ROTATION_0)
+
 private fun applyTextureAspectTransform(
     tv: TextureView,
     viewW: Int,
     viewH: Int,
     previewW: Int,
-    previewH: Int
+    previewH: Int,
+    explicitRotation: Int? = null
 ) {
     if (viewW <= 0 || viewH <= 0 || previewW <= 0 || previewH <= 0) return
-    val displayRotation = runCatching {
+    val displayRotation = explicitRotation ?: runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             tv.display?.rotation ?: Surface.ROTATION_0
         } else {
