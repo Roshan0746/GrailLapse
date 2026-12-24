@@ -259,7 +259,7 @@ fun SmoothTickRuler(
                     )
 
                     if (isMajor && latestLabelFormatter != null) {
-                        val txt = latestLabelFormatter!!.invoke(tickVal)
+                        val txt = latestLabelFormatter?.invoke(tickVal) ?: ""
                         labelPaint.alpha = (alpha * 235f).toInt().coerceIn(30, 235)
                         drawContext.canvas.nativeCanvas.drawText(txt, x, labelBaseline, labelPaint)
                     }

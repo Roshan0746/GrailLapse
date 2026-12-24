@@ -228,8 +228,10 @@ private fun SessionCard(
             val path = session.thumbnailPath ?: return@withContext null
             val f = File(path)
             if (!f.exists()) return@withContext null
-            val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
-            BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+                BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+            }.getOrNull()
         }
     }
 

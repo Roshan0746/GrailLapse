@@ -1619,8 +1619,9 @@ fun CaptureSetupScreen(
                         }
                     }
                     testPreviewBitmap != null -> {
-                        Image(
-                            bitmap = testPreviewBitmap!!.asImageBitmap(),
+                        val safeBmp = testPreviewBitmap
+                        if (safeBmp != null) Image(
+                            bitmap = safeBmp.asImageBitmap(),
                             contentDescription = "Test Preview Shot",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier

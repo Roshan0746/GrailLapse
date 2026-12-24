@@ -63,6 +63,8 @@ import com.roshan.graillapse.engine.ZeroDriftScheduler
 import com.roshan.graillapse.studio.VideoExporter60
 import com.roshan.graillapse.ui.ActiveCaptureScreen
 import com.roshan.graillapse.ui.CaptureSetupScreen
+import com.roshan.graillapse.ui.CrashReportScreen
+import com.roshan.graillapse.util.CrashHandler
 import com.roshan.graillapse.ui.ExportStudioScreen
 import com.roshan.graillapse.ui.LaunchHubScreen
 import com.roshan.graillapse.ui.RemoteConnectScreen
@@ -99,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private val tentRemoteServer = TentRemoteServer()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashHandler.install(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -212,6 +215,10 @@ private fun GrailLapseRoot(
 ) {
     val scope = rememberCoroutineScope()
     var route by remember { mutableStateOf<ScreenRoute>(ScreenRoute.Splash) }
+    var pendingCrashReport by remember { mutableStateOf(CrashHandler.readLastCrash(activity)) }
+    LaunchedEffect(route) {
+        CrashHandler.currentRoute = route::class.java.simpleName
+    }
 
     val lenses = remember { CapabilityProbe.probeBackLenses(activity) }
     var selectedLens by remember { mutableStateOf(lenses.firstOrNull()) }
@@ -618,6 +625,18 @@ private fun GrailLapseRoot(
         transitionSpec = { fadeIn() togetherWith fadeOut() },
         label = "screenTransition"
     ) { current ->
+        val crashText = pendingCrashReport
+        if (crashText != null) {
+            CrashReportScreen(
+                report = crashText,
+                onContinue = { pendingCrashReport = null },
+                onClearAndContinue = {
+                    CrashHandler.clearLastCrash(activity)
+                    pendingCrashReport = null
+                }
+            )
+            return@AnimatedContent
+        }
         when (current) {
             is ScreenRoute.Splash -> {
                 SplashScreen(onFinished = {

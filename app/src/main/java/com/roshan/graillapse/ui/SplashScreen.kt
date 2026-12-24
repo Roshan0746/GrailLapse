@@ -134,7 +134,7 @@ fun SplashScreen(onFinished: () -> Unit) {
                     drawArc(
                         color = Color(0xFFD62218),
                         startAngle = 180f,
-                        sweepAngle = arcSweep,
+                        sweepAngle = arcSweep.coerceIn(0f, 360f),
                         useCenter = false,
                         topLeft = Offset(c.x - arcSize / 2f, c.y - arcSize / 2f),
                         size = Size(arcSize, arcSize),
@@ -198,7 +198,7 @@ fun SplashScreen(onFinished: () -> Unit) {
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progress)
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
                         .height(3.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xFFD62218))

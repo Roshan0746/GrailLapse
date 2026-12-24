@@ -98,7 +98,7 @@ fun ExportStudioScreen(
 
     val previewBitmap = produceState<ImageBitmap?>(initialValue = null, key1 = previewFile?.absolutePath) {
         value = withContext(Dispatchers.IO) {
-            previewFile?.let { FrameStreamDecoder.decodeForTarget(it, 960, 540)?.asImageBitmap() }
+            runCatching { previewFile?.let { FrameStreamDecoder.decodeForTarget(it, 960, 540)?.asImageBitmap() } }.getOrNull()
         }
     }
 
@@ -505,7 +505,7 @@ fun ExportStudioScreen(
                     )
                 }
                 LinearProgressIndicator(
-                    progress = { exportProgress.fraction },
+                    progress = { exportProgress.fraction.coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
