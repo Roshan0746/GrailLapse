@@ -291,7 +291,9 @@ fun CaptureSetupScreen(
         while (zebraOn) {
             val tv = textureViewRef
             if (tv != null && tv.isAvailable) {
-                val bmp = runCatching { tv.getBitmap(160, 280) }.getOrNull()
+                val zW = if (tv.width >= tv.height) 280 else 160
+                val zH = if (tv.width >= tv.height) 160 else 280
+                val bmp = runCatching { captureAlignedPreviewBitmap(tv, zW, zH) }.getOrNull()
                 if (bmp != null) {
                     val res = withContext(Dispatchers.Default) {
                         ZebraExposureEngine.analyze(bmp)
@@ -314,7 +316,9 @@ fun CaptureSetupScreen(
         while (focusPeakingOn) {
             val tv = textureViewRef
             if (tv != null && tv.isAvailable && tv.width > 0 && tv.height > 0) {
-                val snap = runCatching { tv.getBitmap(240, (240f * tv.height / tv.width).toInt().coerceIn(120, 480)) }.getOrNull()
+                val pW = if (tv.width >= tv.height) 320 else 240
+                val pH = (pW.toFloat() * tv.height / tv.width).toInt().coerceIn(120, 480)
+                val snap = runCatching { captureAlignedPreviewBitmap(tv, pW, pH) }.getOrNull()
                 if (snap != null) {
                     val res = withContext(Dispatchers.Default) {
                         FocusPeakingEngine.analyze(snap, threshold = 42)
@@ -336,7 +340,9 @@ fun CaptureSetupScreen(
             val tv = textureViewRef
             if (tv != null && tv.isAvailable && tv.width > 0 && tv.height > 0) {
                 val crop = runCatching {
-                    val full = tv.getBitmap(tv.width / 2, tv.height / 2) ?: return@runCatching null
+                    val outW = (tv.width / 2).coerceAtLeast(160)
+                    val outH = (tv.height / 2).coerceAtLeast(160)
+                    val full = captureAlignedPreviewBitmap(tv, outW, outH) ?: return@runCatching null
                     val fw = full.width
                     val fh = full.height
                     val zoom = loupeZoomLevel.coerceIn(2, 12)
@@ -345,7 +351,9 @@ fun CaptureSetupScreen(
                     val cy = (loupeNormY * fh).toInt()
                     val left = (cx - boxSize / 2).coerceIn(0, (fw - boxSize).coerceAtLeast(0))
                     val top = (cy - boxSize / 2).coerceIn(0, (fh - boxSize).coerceAtLeast(0))
-                    Bitmap.createBitmap(full, left, top, boxSize, boxSize)
+                    val cropped = Bitmap.createBitmap(full, left, top, boxSize, boxSize)
+                    if (cropped !== full) full.recycle()
+                    cropped
                 }.getOrNull()
                 if (crop != null) {
                     loupeBitmap = crop
@@ -2191,6 +2199,33 @@ private fun ShutterButton(ringColor: Color, coreColor: Color, onClick: () -> Uni
                 .background(coreColor)
         )
     }
+}
+
+/**
+ * Captures a Bitmap from [tv] that EXACTLY matches the on-screen transformed preview
+ * in all 4 orientations (ROTATION_0, 90, 180, 270). Android's TextureView.getBitmap()
+ * ignores setTransform(matrix), which caused the Focus Zoom Loupe, Peaking, and Zebra
+ * overlays to show rotated/mismatched regions in landscape mode.
+ */
+private fun captureAlignedPreviewBitmap(tv: TextureView, outW: Int, outH: Int): Bitmap? {
+    val tvW = tv.width
+    val tvH = tv.height
+    if (tvW <= 0 || tvH <= 0 || outW <= 0 || outH <= 0 || !tv.isAvailable) return null
+    val raw = runCatching { tv.getBitmap(outW, outH) }.getOrNull() ?: return null
+    val tx = Matrix()
+    tv.getTransform(tx)
+    if (tx.isIdentity) return raw
+    val aligned = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(aligned)
+    val map = Matrix()
+    // Map raw bitmap coords -> TextureView coords -> apply active screen transform -> scale back to output coords
+    map.setScale(tvW.toFloat() / raw.width.toFloat(), tvH.toFloat() / raw.height.toFloat())
+    map.postConcat(tx)
+    map.postScale(outW.toFloat() / tvW.toFloat(), outH.toFloat() / tvH.toFloat())
+    val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    canvas.drawBitmap(raw, map, paint)
+    raw.recycle()
+    return aligned
 }
 
 private fun resolveDisplayRotation(context: Context, activity: Activity?): Int = runCatching {
