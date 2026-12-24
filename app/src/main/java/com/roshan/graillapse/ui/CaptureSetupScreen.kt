@@ -1266,6 +1266,20 @@ fun CaptureSetupScreen(
             }
         }
 
+        // 3a. Horizontal / Portrait orientation toggle pill (top-left below top bar so top bar stays un-squished)
+        GlassPill(
+            text = if (isLandscape) "⟳ PORT" else "⟳ LAND",
+            active = isLandscape,
+            accent = accent,
+            bgOverride = if (isLandscape) accent else null,
+            heightDp = 26,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(top = 56.dp, start = 12.dp),
+            onClick = toggleOrientation
+        )
+
         // 3b. Compact HISTO + ZEBRA Toggle Row & Live Pro Histogram Card
         Column(
             modifier = Modifier

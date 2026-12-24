@@ -132,7 +132,7 @@ fun LaunchHubScreen(
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
-                            text = "v4.3",
+                            text = "v4.3.1",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
