@@ -2,6 +2,7 @@ package com.roshan.graillapse.studio
 
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -13,6 +14,7 @@ import android.provider.MediaStore
 import com.roshan.graillapse.engine.AspectPreset
 import com.roshan.graillapse.engine.ExportProgress
 import com.roshan.graillapse.engine.ExportSettings
+import com.roshan.graillapse.engine.FgFrameMeta
 import com.roshan.graillapse.engine.SessionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -27,6 +29,7 @@ import kotlin.math.roundToInt
 /**
  * Hardware-accelerated MediaCodec (H.264 / HEVC) + MediaMuxer MP4 exporter
  * delivering smooth 24 / 30 / 60 fps output saved directly to MediaStore Movies/GrailLapse.
+ * Supports optional Dual-Zone Foreground horizon blending when session/fg/ frames exist.
  */
 object VideoExporter60 {
 
@@ -44,6 +47,10 @@ object VideoExporter60 {
                 errorMessage = "No frames found in this session."
             )
         }
+
+        val fgFrames = if (settings.dualZoneFgBlend) store.listForegroundFrames(sessionId) else emptyList()
+        val fgLog = if (fgFrames.isNotEmpty()) store.readFgLog(sessionId) else emptyList()
+        val fgByName = fgFrames.associateBy { it.name }
 
         val (srcW, srcH) = FrameStreamDecoder.decodeDimensions(frames.first())
         val (outW, outH) = resolveOutputSize(srcW, srcH, settings)
@@ -71,6 +78,13 @@ object VideoExporter60 {
         var gl: GlRendererPipeline? = null
         var muxerStarted = false
         var trackIndex = -1
+
+        // Reusable Dual-Zone FG blend buffers (allocated only when FG blend is enabled + present)
+        val useFgBlend = settings.dualZoneFgBlend && fgFrames.isNotEmpty()
+        var skyPixels: IntArray? = null
+        var fgPixels: IntArray? = null
+        var fgLoadedFile: String? = null
+        var blendBitmap: Bitmap? = null
 
         try {
             val mime = settings.codec.mimeType
@@ -129,10 +143,15 @@ object VideoExporter60 {
             }
 
             var lastDecodedIdx = -1
-            var lastBitmap: android.graphics.Bitmap? = null
+            var lastBitmap: Bitmap? = null
+
+            if (useFgBlend) {
+                skyPixels = IntArray(outW * outH)
+                fgPixels = IntArray(outW * outH)
+                blendBitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            }
 
             for (i in 0 until outputCount) {
-                // Periodic GC hint keeps RAM flat across 10,000-frame overnight merges
                 if (i > 0 && i % 250 == 0) {
                     System.gc()
                 }
@@ -143,12 +162,43 @@ object VideoExporter60 {
                     lastBitmap = FrameStreamDecoder.decodeForTarget(frames[srcIdx], outW, outH)
                     lastDecodedIdx = srcIdx
                 }
-                val bmp = lastBitmap ?: continue
+                val rawSkyBmp = lastBitmap ?: continue
+
+                var renderBmp = rawSkyBmp
+                if (useFgBlend && skyPixels != null && fgPixels != null && blendBitmap != null) {
+                    val chosenFg = resolveNearestFgFile(srcIdx + 1, fgFrames, fgLog, fgByName)
+                    if (chosenFg != null) {
+                        if (chosenFg.absolutePath != fgLoadedFile) {
+                            val decodedFg = runCatching {
+                                FrameStreamDecoder.decodeForTarget(chosenFg, outW, outH)
+                            }.getOrNull()
+                            if (decodedFg != null) {
+                                readScaledPixels(decodedFg, outW, outH, fgPixels)
+                                decodedFg.recycle()
+                                fgLoadedFile = chosenFg.absolutePath
+                            }
+                        }
+                        if (fgLoadedFile != null) {
+                            runCatching {
+                                readScaledPixels(rawSkyBmp, outW, outH, skyPixels)
+                                compositeHorizonBlend(
+                                    sky = skyPixels,
+                                    fg = fgPixels,
+                                    width = outW,
+                                    height = outH,
+                                    horizonNorm = settings.dualZoneHorizon
+                                )
+                                blendBitmap.setPixels(skyPixels, 0, outW, 0, 0, outW, outH)
+                                renderBmp = blendBitmap
+                            }
+                        }
+                    }
+                }
 
                 val ptsNs = i * frameDurationNs
                 val progressFrac = if (outputCount > 1) i.toFloat() / (outputCount - 1) else 0f
                 gl.renderFrame(
-                    bitmap = bmp,
+                    bitmap = renderBmp,
                     deflickerEv = deflickerEvs.getOrElse(srcIdx) { 0f },
                     settings = settings,
                     normalizedProgress = progressFrac,
@@ -157,12 +207,13 @@ object VideoExporter60 {
                 drainEncoder(endOfStream = false)
 
                 if (i % 3 == 0 || i == outputCount - 1) {
+                    val fgTag = if (useFgBlend) " +FG" else ""
                     onProgress(
                         ExportProgress(
                             running = true,
                             currentOutputFrame = i + 1,
                             totalOutputFrames = outputCount,
-                            statusText = "Rendering ${settings.fps}fps ${settings.resolution.label} (${settings.codec.label})…"
+                            statusText = "Rendering ${settings.fps}fps ${settings.resolution.label}$fgTag (${settings.codec.label})…"
                         )
                     )
                 }
@@ -201,11 +252,73 @@ object VideoExporter60 {
                 errorMessage = t.message ?: "Export failed on this codec/resolution."
             )
         } finally {
+            runCatching { blendBitmap?.recycle() }
             runCatching { gl?.release() }
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
             runCatching { if (muxerStarted) muxer?.stop() }
             runCatching { muxer?.release() }
+        }
+    }
+
+    private fun resolveNearestFgFile(
+        skyIndex1Based: Int,
+        fgFrames: List<File>,
+        fgLog: List<FgFrameMeta>,
+        fgByName: Map<String, File>
+    ): File? {
+        if (fgLog.isNotEmpty()) {
+            val match = fgLog.lastOrNull { it.skyFrameIndex <= skyIndex1Based } ?: fgLog.first()
+            return fgByName[match.fileName] ?: fgFrames.firstOrNull()
+        }
+        return fgFrames.firstOrNull()
+    }
+
+    private fun readScaledPixels(src: Bitmap, outW: Int, outH: Int, dst: IntArray) {
+        if (src.width == outW && src.height == outH) {
+            src.getPixels(dst, 0, outW, 0, 0, outW, outH)
+        } else {
+            val scaled = Bitmap.createScaledBitmap(src, outW, outH, true)
+            scaled.getPixels(dst, 0, outW, 0, 0, outW, outH)
+            if (scaled !== src) scaled.recycle()
+        }
+    }
+
+    private fun compositeHorizonBlend(
+        sky: IntArray,
+        fg: IntArray,
+        width: Int,
+        height: Int,
+        horizonNorm: Float
+    ) {
+        val horizonY = (height * horizonNorm.coerceIn(0.35f, 0.85f)).roundToInt()
+        val feather = (height * 0.08f).roundToInt().coerceAtLeast(16)
+        val fadeStart = (horizonY - feather).coerceAtLeast(0)
+        val fadeEnd = (horizonY + feather).coerceAtMost(height)
+
+        for (y in fadeStart until height) {
+            val rowOff = y * width
+            if (y >= fadeEnd) {
+                System.arraycopy(fg, rowOff, sky, rowOff, width)
+            } else {
+                val w = ((y - fadeStart).toFloat() / (fadeEnd - fadeStart).coerceAtLeast(1)).coerceIn(0f, 1f)
+                val invW = 1f - w
+                for (x in 0 until width) {
+                    val i = rowOff + x
+                    val sp = sky[i]
+                    val fp = fg[i]
+                    val sr = (sp ushr 16) and 0xFF
+                    val sg = (sp ushr 8) and 0xFF
+                    val sb = sp and 0xFF
+                    val fr = (fp ushr 16) and 0xFF
+                    val fgc = (fp ushr 8) and 0xFF
+                    val fb = fp and 0xFF
+                    val mr = (sr * invW + fr * w).roundToInt().coerceIn(0, 255)
+                    val mg = (sg * invW + fgc * w).roundToInt().coerceIn(0, 255)
+                    val mb = (sb * invW + fb * w).roundToInt().coerceIn(0, 255)
+                    sky[i] = (0xFF shl 24) or (mr shl 16) or (mg shl 8) or mb
+                }
+            }
         }
     }
 

@@ -102,6 +102,7 @@ import com.roshan.graillapse.camera.CameraLensInfo
 import com.roshan.graillapse.camera.FocusPeakingEngine
 import com.roshan.graillapse.camera.ZebraExposureEngine
 import com.roshan.graillapse.camera.MeterZone
+import com.roshan.graillapse.engine.DualZoneFgMode
 import com.roshan.graillapse.engine.ExposureFormat
 import com.roshan.graillapse.engine.LapsePreset
 import com.roshan.graillapse.engine.PresetLibrary
@@ -576,6 +577,38 @@ fun CaptureSetupScreen(
                             accent = accent,
                             heightDp = 28,
                             onClick = { onUpdateConfig(config.copy(startDelaySec = sec)) }
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "FG ZONE",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF9CA3AF)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    DualZoneFgMode.entries.forEach { mode ->
+                        val active = config.fgMode == mode
+                        val lbl = when (mode) {
+                            DualZoneFgMode.OFF -> "OFF"
+                            DualZoneFgMode.START_1X -> "1×"
+                            DualZoneFgMode.EVERY_15 -> "15F"
+                            DualZoneFgMode.EVERY_1 -> "1F"
+                        }
+                        GlassPill(
+                            text = lbl,
+                            active = active,
+                            accent = Color(0xFF38BDF8),
+                            heightDp = 28,
+                            onClick = { onUpdateConfig(config.copy(fgMode = mode)) }
                         )
                     }
                 }

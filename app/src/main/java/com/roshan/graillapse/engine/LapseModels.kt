@@ -50,6 +50,40 @@ enum class SpeedRampType(val label: String, val fieldGuide: String) {
     CUSTOM("Custom", "Uses your two keyframe weights for start, mid, and end speed.")
 }
 
+/**
+ * Sky-First Fail-Proof Dual-Zone Foreground capture schedule.
+ * Primary sky frames are ALWAYS Priority 1 and saved in session/frames/.
+ * Optional FG frames are saved separately in session/fg/ so they can never corrupt the main shoot.
+ */
+enum class DualZoneFgMode(
+    val shortLabel: String,
+    val everyNSkyShots: Int,
+    val guide: String
+) {
+    OFF("OFF", 0, "Sky only — zero extra shutter load."),
+    START_1X("1× START", -1, "Captures 1 clean FG reference frame right at session start."),
+    EVERY_15("EVERY 15", 15, "Recommended night mode (~6% load). Safe for long shoots."),
+    EVERY_1("EVERY 1", 1, "Sunset/transition mode. Pairs FG every sky shot if budget allows.")
+}
+
+enum class StarTrailMode(
+    val label: String,
+    val guide: String
+) {
+    COMET("COMET", "Fading comet tail behind moving stars — cinematic motion."),
+    FULL_ARC("FULL ARC", "Classic persistent max() arc across the entire night sky."),
+    METEOR("METEOR", "Boosts bright transient spikes while keeping trails crisp.")
+}
+
+data class FgFrameMeta(
+    val fgIndex: Int,
+    val skyFrameIndex: Int,
+    val timestampNs: Long,
+    val exposureNs: Long,
+    val iso: Int,
+    val fileName: String
+)
+
 data class LapsePreset(
     val id: LapsePresetId,
     val name: String,
@@ -91,7 +125,8 @@ data class SessionConfig(
     val jpegQuality: Int = 95,
     val evNudgeSteps: Int = 0, // 1 step = 1/3 EV
     val nightEvBias: Float = 0.7f, // Dual-EV bright night target (-1.5..+1.5 EV)
-    val sunEvBias: Float = -0.7f   // Dual-EV highlight-safe sunrise/day target (-1.5..+1.5 EV)
+    val sunEvBias: Float = -0.7f,  // Dual-EV highlight-safe sunrise/day target (-1.5..+1.5 EV)
+    val fgMode: DualZoneFgMode = DualZoneFgMode.OFF
 )
 
 data class FrameMeta(
@@ -123,6 +158,8 @@ data class RuntimeState(
     val freeStorageMb: Long = 0L,
     val lumaHistory: List<Float> = emptyList(),
     val evHistory: List<Float> = emptyList(),
+    val fgShotsCaptured: Int = 0,
+    val fgGuardNote: String = "",
     val statusMessage: String = "Ready to lock focus and start."
 )
 
@@ -160,7 +197,18 @@ data class ExportSettings(
     val warmth: Float = 0.04f,
     val sharpen: Float = 0.18f,
     val vignette: Float = 0.12f,
-    val kenBurnsZoom: Float = 0.0f // 0..0.15 smooth zoom across clip
+    val kenBurnsZoom: Float = 0.0f, // 0..0.15 smooth zoom across clip
+    // Dual-Zone FG Blend (Video Tab)
+    val dualZoneFgBlend: Boolean = false,
+    val dualZoneHorizon: Float = 0.66f, // 0.35..0.85 normalized Y split from top
+    // Dedicated Star Trail Studio (Star Trail Tab)
+    val starTrailMode: StarTrailMode = StarTrailMode.COMET,
+    val starTrailFps: Int = 30,
+    val starSpeedMult: Float = 1.0f, // 0.5x..4.0x playback speed
+    val cometTailLength: Float = 0.72f, // 0.20..0.98 fade persistence
+    val starBrightnessCutoff: Float = 0.16f, // 0.0..0.60 noise/light-pollution floor
+    val starTrimStart: Int = 0, // skip bad starting frames
+    val starSoftFgMask: Boolean = true // softly lock ground below horizon
 )
 
 data class ExportProgress(

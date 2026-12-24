@@ -177,7 +177,7 @@ private fun HubHeader(projectCount: Int, freeGbText: String) {
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Text(
-                text = "v5.2.0",
+                text = "v5.3.0",
                 style = TextStyle(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,

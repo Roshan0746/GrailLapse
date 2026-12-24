@@ -45,7 +45,9 @@ import com.roshan.graillapse.camera.MeterZone
 import com.roshan.graillapse.engine.CaptureFsmState
 import com.roshan.graillapse.engine.ExportProgress
 import com.roshan.graillapse.engine.ExportSettings
+import com.roshan.graillapse.engine.DualZoneFgMode
 import com.roshan.graillapse.engine.ExposureFormat
+import com.roshan.graillapse.engine.FgFrameMeta
 import com.roshan.graillapse.engine.FrameMeta
 import com.roshan.graillapse.engine.HolyGrailRampEngine
 import com.roshan.graillapse.engine.HorizonSensor
@@ -60,6 +62,7 @@ import com.roshan.graillapse.engine.SessionSummary
 import com.roshan.graillapse.engine.TentRemoteServer
 import com.roshan.graillapse.engine.ThermalGuard
 import com.roshan.graillapse.engine.ZeroDriftScheduler
+import com.roshan.graillapse.studio.StarTrailProcessor
 import com.roshan.graillapse.studio.VideoExporter60
 import com.roshan.graillapse.ui.ActiveCaptureScreen
 import com.roshan.graillapse.ui.CaptureSetupScreen
@@ -359,6 +362,7 @@ private fun GrailLapseRoot(
             val evHistory = mutableListOf<Float>()
             var shotIndex = startFrameIndex
             var shotsTaken = startFrameIndex - 1
+            var fgShotsTaken = 0
             val startedAtMs = SystemClock.elapsedRealtime()
 
             if (runConfig.startDelaySec > 0 && startFrameIndex == 1) {
@@ -481,6 +485,71 @@ private fun GrailLapseRoot(
 
                     scheduler.advanceAfterCapture(frame.actualExposureNs)
 
+                    // Fail-Proof Sky-First Dual-Zone FG Capture (isolated fg/ folder, never blocks main sky shoot)
+                    val shouldTryFg = when (runConfig.fgMode) {
+                        DualZoneFgMode.OFF -> false
+                        DualZoneFgMode.START_1X -> fgShotsTaken == 0 && shotsTaken == 1
+                        DualZoneFgMode.EVERY_15 -> shotsTaken == 1 || shotsTaken % 15 == 0
+                        DualZoneFgMode.EVERY_1 -> true
+                    }
+                    var fgGuardNote = ""
+                    if (shouldTryFg) {
+                        val fgExpCapNs = 4_000_000_000L
+                        val targetFgExpNs = (frame.actualExposureNs * 2L)
+                            .coerceIn(lens.minExposureNs, lens.maxExposureNs.coerceAtMost(fgExpCapNs))
+                        val fgBudgetMs = runConfig.intervalMs - (frame.actualExposureNs / 1_000_000L) - 1_200L
+                        val storageSafe = freeMb >= 1024L
+                        val thermalSafe = !thermalLevel.shouldDimPreview
+                        val timingSafe = (runConfig.fgMode == DualZoneFgMode.START_1X && fgShotsTaken == 0) ||
+                            fgBudgetMs >= (targetFgExpNs / 1_000_000L + 600L)
+
+                        when {
+                            !storageSafe -> fgGuardNote = "FG paused (<1GB free)"
+                            !thermalSafe -> fgGuardNote = "FG paused (thermal)"
+                            !timingSafe -> fgGuardNote = "FG skipped (interval tight)"
+                            else -> {
+                                val nextFgIdx = fgShotsTaken + 1
+                                try {
+                                    val fgFrame = withTimeout(12_000L) {
+                                        cameraController.captureSingleFrame(
+                                            exposureNs = targetFgExpNs,
+                                            iso = frame.actualIso,
+                                            captureRaw = false
+                                        )
+                                    }
+                                    val savedFg = withContext(Dispatchers.IO) {
+                                        sessionStore.saveForegroundFrame(runConfig.sessionId, nextFgIdx, fgFrame.jpegBytes)
+                                    }
+                                    withContext(Dispatchers.IO) {
+                                        sessionStore.appendFgLog(
+                                            runConfig.sessionId,
+                                            FgFrameMeta(
+                                                fgIndex = nextFgIdx,
+                                                skyFrameIndex = shotsTaken,
+                                                timestampNs = fgFrame.timestampNs,
+                                                exposureNs = fgFrame.actualExposureNs,
+                                                iso = fgFrame.actualIso,
+                                                fileName = savedFg.name
+                                            )
+                                        )
+                                    }
+                                    fgShotsTaken = nextFgIdx
+                                    fgGuardNote = "FG #$fgShotsTaken saved"
+                                } catch (_: Throwable) {
+                                    fgGuardNote = "FG skipped (fallback to sky)"
+                                } finally {
+                                    // Always restore exact Sky exposure/ISO immediately
+                                    cameraController.updateManualParams(
+                                        exposureNs = updated.exposureNs,
+                                        iso = updated.iso,
+                                        focusDiopters = runConfig.focusDistanceDiopters,
+                                        lockAwb = runConfig.awbLocked
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     val shutterStr = ExposureFormat.formatShutter(updated.exposureNs)
                     LapseForegroundService.update(
                         activity,
@@ -504,6 +573,8 @@ private fun GrailLapseRoot(
                         elapsedMs = SystemClock.elapsedRealtime() - startedAtMs,
                         lumaHistory = lumaHistory.toList(),
                         evHistory = evHistory.toList(),
+                        fgShotsCaptured = fgShotsTaken,
+                        fgGuardNote = fgGuardNote,
                         statusMessage = when {
                             tripodBumped -> "⚠ Tripod moved! Check framing • $shutterStr • ISO ${updated.iso}"
                             thermalLevel.shouldDimPreview -> "Thermal ${thermalLevel.label} — tap DIM to cool"
@@ -852,9 +923,13 @@ private fun GrailLapseRoot(
                 val frameFiles: List<File> = remember(current.session.sessionId) {
                     sessionStore.listFrames(current.session.sessionId)
                 }
+                val fgFrameCount: Int = remember(current.session.sessionId) {
+                    sessionStore.listForegroundFrames(current.session.sessionId).size
+                }
                 ExportStudioScreen(
                     session = current.session,
                     frameFiles = frameFiles,
+                    fgFrameCount = fgFrameCount,
                     settings = exportSettings,
                     exportProgress = exportProgress,
                     onUpdateSettings = { exportSettings = it },
@@ -863,6 +938,32 @@ private fun GrailLapseRoot(
                         exportProgress = ExportProgress(running = true, statusText = "Preparing OpenGL ES 3.0 pipeline…")
                         exportJob = scope.launch {
                             exportProgress = VideoExporter60.exportSession(
+                                context = activity,
+                                store = sessionStore,
+                                sessionId = current.session.sessionId,
+                                settings = exportSettings,
+                                onProgress = { p -> exportProgress = p }
+                            )
+                        }
+                    },
+                    onStartStarTrailVideo = {
+                        exportJob?.cancel()
+                        exportProgress = ExportProgress(running = true, statusText = "Preparing Star Trail stacker…")
+                        exportJob = scope.launch {
+                            exportProgress = StarTrailProcessor.exportStarTrailVideo(
+                                context = activity,
+                                store = sessionStore,
+                                sessionId = current.session.sessionId,
+                                settings = exportSettings,
+                                onProgress = { p -> exportProgress = p }
+                            )
+                        }
+                    },
+                    onSaveStarTrailJpg = {
+                        exportJob?.cancel()
+                        exportProgress = ExportProgress(running = true, statusText = "Stacking high-res Star Trail JPG…")
+                        exportJob = scope.launch {
+                            exportProgress = StarTrailProcessor.exportStarTrailJpg(
                                 context = activity,
                                 store = sessionStore,
                                 sessionId = current.session.sessionId,

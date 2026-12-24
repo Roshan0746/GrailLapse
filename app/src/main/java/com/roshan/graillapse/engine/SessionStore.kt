@@ -17,9 +17,11 @@ import java.util.Locale
  * Movies/GrailLapse/<sessionId>/
  *   ├── session.json
  *   ├── telemetry.csv  (idx,timestamp_ns,exposure_ns,iso,luma,ev_shift,file_name)
- *   └── frames/
- *       ├── IMG_00001.jpg
- *       └── ...
+ *   ├── fg_log.csv     (fg_idx,sky_idx,timestamp_ns,exposure_ns,iso,file_name)
+ *   ├── frames/        (Priority 1 sky/star stream — untouchable)
+ *   │   └── IMG_000001.jpg
+ *   └── fg/            (Optional Dual-Zone foreground reference frames)
+ *       └── FG_000001.jpg
  */
 class SessionStore(private val context: Context) {
 
@@ -36,12 +38,21 @@ class SessionStore(private val context: Context) {
 
     fun sessionDir(sessionId: String): File = File(rootDir, sessionId)
     fun framesDir(sessionId: String): File = File(sessionDir(sessionId), "frames")
+    fun fgDir(sessionId: String): File = File(sessionDir(sessionId), "fg")
     fun manifestFile(sessionId: String): File = File(sessionDir(sessionId), "session.json")
     fun telemetryFile(sessionId: String): File = File(sessionDir(sessionId), "telemetry.csv")
+    fun fgLogFile(sessionId: String): File = File(sessionDir(sessionId), "fg_log.csv")
 
     fun createOrOpenSession(config: SessionConfig): File {
         val dir = sessionDir(config.sessionId).apply { mkdirs() }
         framesDir(config.sessionId).mkdirs()
+        if (config.fgMode != DualZoneFgMode.OFF) {
+            fgDir(config.sessionId).mkdirs()
+            val fgCsv = fgLogFile(config.sessionId)
+            if (!fgCsv.exists()) {
+                fgCsv.writeText("fg_idx,sky_idx,timestamp_ns,exposure_ns,iso,file_name\n")
+            }
+        }
         writeManifest(config, frameCount = countFrames(config.sessionId), completed = false)
 
         val csv = telemetryFile(config.sessionId)
@@ -51,12 +62,11 @@ class SessionStore(private val context: Context) {
         return dir
     }
 
-    fun saveJpegFrame(sessionId: String, index: Int, jpegBytes: ByteArray): File {
-        val fileName = String.format(Locale.US, "IMG_%06d.jpg", index)
-        val target = File(framesDir(sessionId), fileName)
-        val tmp = File(framesDir(sessionId), "$fileName.tmp")
+    private fun writeAtomic(target: File, writeBody: (FileOutputStream) -> Unit): File {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
         FileOutputStream(tmp).use { out ->
-            out.write(jpegBytes)
+            writeBody(out)
             out.flush()
             try { out.fd.sync() } catch (_: Exception) {}
         }
@@ -67,20 +77,23 @@ class SessionStore(private val context: Context) {
         return target
     }
 
+    fun saveJpegFrame(sessionId: String, index: Int, jpegBytes: ByteArray): File {
+        val fileName = String.format(Locale.US, "IMG_%06d.jpg", index)
+        return writeAtomic(File(framesDir(sessionId), fileName)) { out ->
+            out.write(jpegBytes)
+        }
+    }
+
+    fun saveForegroundFrame(sessionId: String, fgIndex: Int, jpegBytes: ByteArray): File {
+        val fileName = String.format(Locale.US, "FG_%06d.jpg", fgIndex)
+        return writeAtomic(File(fgDir(sessionId), fileName)) { out ->
+            out.write(jpegBytes)
+        }
+    }
+
     fun saveDngFrame(sessionId: String, index: Int, writer: (FileOutputStream) -> Unit): File {
         val fileName = String.format(Locale.US, "IMG_%06d.dng", index)
-        val target = File(framesDir(sessionId), fileName)
-        val tmp = File(framesDir(sessionId), "$fileName.tmp")
-        FileOutputStream(tmp).use { out ->
-            writer(out)
-            out.flush()
-            try { out.fd.sync() } catch (_: Exception) {}
-        }
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
-            tmp.delete()
-        }
-        return target
+        return writeAtomic(File(framesDir(sessionId), fileName), writer)
     }
 
     fun appendTelemetry(sessionId: String, meta: FrameMeta) {
@@ -96,6 +109,28 @@ class SessionStore(private val context: Context) {
                     meta.iso,
                     meta.luma,
                     meta.evShift,
+                    meta.fileName
+                )
+            )
+        }
+    }
+
+    fun appendFgLog(sessionId: String, meta: FgFrameMeta) {
+        val csv = fgLogFile(sessionId)
+        if (!csv.exists()) {
+            csv.parentFile?.mkdirs()
+            csv.writeText("fg_idx,sky_idx,timestamp_ns,exposure_ns,iso,file_name\n")
+        }
+        BufferedWriter(FileWriter(csv, true)).use { bw ->
+            bw.write(
+                String.format(
+                    Locale.US,
+                    "%d,%d,%d,%d,%d,%s\n",
+                    meta.fgIndex,
+                    meta.skyFrameIndex,
+                    meta.timestampNs,
+                    meta.exposureNs,
+                    meta.iso,
                     meta.fileName
                 )
             )
@@ -128,6 +163,7 @@ class SessionStore(private val context: Context) {
             put("awb_locked", config.awbLocked)
             put("capture_raw", config.captureRaw)
             put("jpeg_quality", config.jpegQuality)
+            put("fg_mode", config.fgMode.name)
             put("frame_count", frameCount)
             put("completed", completed)
             put("created_at_ms", existingCreated)
@@ -141,6 +177,8 @@ class SessionStore(private val context: Context) {
         if (!f.exists()) return null
         return runCatching {
             val j = JSONObject(f.readText())
+            val fgRaw = j.optString("fg_mode", DualZoneFgMode.OFF.name)
+            val parsedFg = runCatching { DualZoneFgMode.valueOf(fgRaw) }.getOrDefault(DualZoneFgMode.OFF)
             SessionConfig(
                 sessionId = j.getString("session_id"),
                 sessionName = j.optString("session_name", sessionId),
@@ -159,7 +197,8 @@ class SessionStore(private val context: Context) {
                 focusDistanceDiopters = j.optDouble("focus_distance", 0.0).toFloat(),
                 awbLocked = j.optBoolean("awb_locked", true),
                 captureRaw = j.optBoolean("capture_raw", false),
-                jpegQuality = j.optInt("jpeg_quality", 95)
+                jpegQuality = j.optInt("jpeg_quality", 95),
+                fgMode = parsedFg
             )
         }.getOrNull()
     }
@@ -175,6 +214,45 @@ class SessionStore(private val context: Context) {
                 { it.name }
             )
         ) ?: emptyList()
+    }
+
+    fun listForegroundFrames(sessionId: String): List<File> {
+        val dir = fgDir(sessionId)
+        if (!dir.exists()) return emptyList()
+        return dir.listFiles { f ->
+            f.isFile && f.length() > 0L && (f.name.endsWith(".jpg", ignoreCase = true) || f.name.endsWith(".jpeg", ignoreCase = true))
+        }?.sortedWith(
+            compareBy<File>(
+                { Regex("\\d+").find(it.name)?.value?.toLongOrNull() ?: Long.MAX_VALUE },
+                { it.name }
+            )
+        ) ?: emptyList()
+    }
+
+    fun readFgLog(sessionId: String): List<FgFrameMeta> {
+        val csv = fgLogFile(sessionId)
+        if (!csv.exists()) return emptyList()
+        val result = mutableListOf<FgFrameMeta>()
+        runCatching {
+            csv.readLines().drop(1).forEach { line ->
+                val parts = line.split(",")
+                if (parts.size >= 5) {
+                    runCatching {
+                        result.add(
+                            FgFrameMeta(
+                                fgIndex = parts[0].toInt(),
+                                skyFrameIndex = parts[1].toInt(),
+                                timestampNs = parts[2].toLong(),
+                                exposureNs = parts[3].toLong(),
+                                iso = parts[4].toInt(),
+                                fileName = parts.getOrNull(5) ?: String.format(Locale.US, "FG_%06d.jpg", parts[0].toInt())
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return result
     }
 
     fun readTelemetry(sessionId: String): List<FrameMeta> {

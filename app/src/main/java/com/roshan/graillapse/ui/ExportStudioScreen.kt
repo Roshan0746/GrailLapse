@@ -25,8 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -38,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -63,6 +67,7 @@ import com.roshan.graillapse.engine.ExportResolution
 import com.roshan.graillapse.engine.ExportSettings
 import com.roshan.graillapse.engine.SessionSummary
 import com.roshan.graillapse.engine.SpeedRampType
+import com.roshan.graillapse.engine.StarTrailMode
 import com.roshan.graillapse.studio.FrameStreamDecoder
 import com.roshan.graillapse.ui.components.GuideBanner
 import com.roshan.graillapse.ui.components.bouncyClick
@@ -70,6 +75,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val ExpChassis = Color(0xFF0E0F11)
 private val ExpWell = Color(0xFF17181B)
@@ -81,18 +87,32 @@ private val ExpTextPrimary = Color(0xFFF5F5F7)
 private val ExpTextMuted = Color(0xFF838892)
 private val ExpVermilion = Color(0xFFD62218)
 private val ExpEmerald = Color(0xFF22C55E)
+private val ExpSky = Color(0xFF38BDF8)
 
+private enum class ExportStudioTab(val label: String) {
+    VIDEO("VIDEO (60FPS)"),
+    STAR_TRAIL("STAR TRAIL")
+}
+
+/**
+ * 2-Tab Matte Hardware Export Studio.
+ * Decomposed into small private sub-composables to keep ART register count safe on Android 16 (SDK 36).
+ */
 @Composable
 fun ExportStudioScreen(
     session: SessionSummary,
     frameFiles: List<File>,
+    fgFrameCount: Int = 0,
     settings: ExportSettings,
     exportProgress: ExportProgress,
     onUpdateSettings: (ExportSettings) -> Unit,
     onStartExport: () -> Unit,
+    onStartStarTrailVideo: () -> Unit = onStartExport,
+    onSaveStarTrailJpg: () -> Unit = {},
     onCancelExport: () -> Unit,
     onBack: () -> Unit
 ) {
+    var activeTab by remember { mutableStateOf(ExportStudioTab.VIDEO) }
     var scrubIndex by remember(frameFiles.size) { mutableIntStateOf(0) }
     val previewFile = frameFiles.getOrNull(scrubIndex.coerceIn(0, (frameFiles.size - 1).coerceAtLeast(0)))
 
@@ -102,7 +122,15 @@ fun ExportStudioScreen(
         }
     }
 
-    val estDurationSec = if (settings.fps > 0) frameFiles.size.toFloat() / settings.fps.toFloat() else 0f
+    val badgeDuration = if (activeTab == ExportStudioTab.VIDEO) {
+        val sec = if (settings.fps > 0) frameFiles.size.toFloat() / settings.fps.toFloat() else 0f
+        String.format(Locale.US, "%.1fs @ %d", sec, settings.fps)
+    } else {
+        val usable = (frameFiles.size - settings.starTrimStart).coerceAtLeast(0)
+        val outF = usable / settings.starSpeedMult.coerceIn(0.5f, 4.0f)
+        val sec = if (settings.starTrailFps > 0) outF / settings.starTrailFps else 0f
+        String.format(Locale.US, "%.1fs @ %.1f×", sec, settings.starSpeedMult)
+    }
 
     Column(
         modifier = Modifier
@@ -115,67 +143,307 @@ fun ExportStudioScreen(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Matte Hardware Top Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(ExpWell)
-                        .border(1.dp, ExpBorder, CircleShape)
-                        .bouncyClick(onClick = onBack),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = ExpTextPrimary,
-                        modifier = Modifier.size(19.dp)
+        ExportHeader(
+            sessionName = session.name,
+            frameCount = frameFiles.size,
+            fgFrameCount = fgFrameCount,
+            badgeText = badgeDuration,
+            onBack = onBack
+        )
+
+        ExportModeTabs(
+            activeTab = activeTab,
+            onSelect = { activeTab = it }
+        )
+
+        ExportPreviewWell(
+            previewBitmap = previewBitmap.value,
+            scrubIndex = scrubIndex,
+            frameCount = frameFiles.size,
+            aspectLabel = settings.aspectPreset.label,
+            horizonNorm = if (
+                (activeTab == ExportStudioTab.VIDEO && settings.dualZoneFgBlend) ||
+                (activeTab == ExportStudioTab.STAR_TRAIL && settings.starSoftFgMask)
+            ) settings.dualZoneHorizon else null,
+            modeTag = if (activeTab == ExportStudioTab.STAR_TRAIL) settings.starTrailMode.label else null,
+            onScrubChange = { scrubIndex = it }
+        )
+
+        if (activeTab == ExportStudioTab.VIDEO) {
+            VideoExportTab(
+                settings = settings,
+                fgFrameCount = fgFrameCount,
+                onUpdateSettings = onUpdateSettings
+            )
+        } else {
+            StarTrailExportTab(
+                settings = settings,
+                frameCount = frameFiles.size,
+                fgFrameCount = fgFrameCount,
+                onUpdateSettings = onUpdateSettings
+            )
+        }
+
+        ExportStatusBlock(
+            progress = exportProgress,
+            onCancel = onCancelExport
+        )
+
+        if (!exportProgress.running) {
+            val enabled = frameFiles.isNotEmpty()
+            if (activeTab == ExportStudioTab.VIDEO) {
+                PrimaryStudioButton(
+                    icon = Icons.Default.MovieCreation,
+                    label = "EXPORT ${settings.fps}FPS ${settings.resolution.label} VIDEO",
+                    enabled = enabled,
+                    bgColor = ExpVermilion,
+                    borderColor = Color.Transparent,
+                    onClick = onStartExport
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PrimaryStudioButton(
+                        icon = Icons.Default.AutoAwesome,
+                        label = "EXPORT STAR TRAIL VIDEO (${settings.starTrailMode.label})",
+                        enabled = enabled,
+                        bgColor = ExpVermilion,
+                        borderColor = Color.Transparent,
+                        onClick = onStartStarTrailVideo
                     )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "EXPORT STUDIO",
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        letterSpacing = 0.8.sp,
-                        color = ExpTextPrimary
-                    )
-                    Text(
-                        text = "${session.name}  •  ${frameFiles.size}F",
-                        style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            color = ExpTextMuted,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    PrimaryStudioButton(
+                        icon = Icons.Default.Image,
+                        label = "SAVE FINAL STAR TRAIL JPG",
+                        enabled = enabled,
+                        bgColor = ExpWell,
+                        borderColor = ExpBorderActive,
+                        onClick = onSaveStarTrailJpg
                     )
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+    }
+}
 
+@Composable
+private fun ExportHeader(
+    sessionName: String,
+    frameCount: Int,
+    fgFrameCount: Int,
+    badgeText: String,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Box(
                 modifier = Modifier
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(ExpWell)
                     .border(1.dp, ExpBorder, CircleShape)
-                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                    .bouncyClick(onClick = onBack),
+                contentAlignment = Alignment.Center
             ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = ExpTextPrimary,
+                    modifier = Modifier.size(19.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = String.format(Locale.US, "%.1fs @ %d", estDurationSec, settings.fps),
+                    text = "EXPORT STUDIO",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    letterSpacing = 0.8.sp,
+                    color = ExpTextPrimary
+                )
+                val fgMeta = if (fgFrameCount > 0) "  •  ${fgFrameCount}FG" else ""
+                Text(
+                    text = "$sessionName  •  ${frameCount}F$fgMeta",
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = ExpTextMuted,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(ExpWell)
+                .border(1.dp, ExpBorder, CircleShape)
+                .padding(horizontal = 11.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = badgeText,
+                style = TextStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ExpTextPrimary,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExportModeTabs(
+    activeTab: ExportStudioTab,
+    onSelect: (ExportStudioTab) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(ExpWell)
+            .border(1.dp, ExpBorder, RoundedCornerShape(999.dp))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        ExportStudioTab.entries.forEach { tab ->
+            val selected = tab == activeTab
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (selected) ExpActivePill else Color.Transparent)
+                    .border(
+                        1.dp,
+                        if (selected) ExpBorderActive else Color.Transparent,
+                        RoundedCornerShape(999.dp)
+                    )
+                    .bouncyClick { onSelect(tab) },
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (tab == ExportStudioTab.STAR_TRAIL) ExpSky else ExpVermilion)
+                        )
+                    }
+                    Text(
+                        text = tab.label,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.6.sp,
+                        color = if (selected) ExpTextPrimary else ExpTextMuted
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportPreviewWell(
+    previewBitmap: ImageBitmap?,
+    scrubIndex: Int,
+    frameCount: Int,
+    aspectLabel: String,
+    horizonNorm: Float?,
+    modeTag: String?,
+    onScrubChange: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(ExpWell)
+            .border(1.dp, ExpBorder, RoundedCornerShape(24.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(206.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(ExpChassis)
+                .border(1.dp, ExpBorder, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            if (previewBitmap != null) {
+                Image(
+                    bitmap = previewBitmap,
+                    contentDescription = "Frame preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = "LOADING FRAME…",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = ExpTextMuted
+                )
+            }
+
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val p = 14f
+                val len = 18f
+                val c = Color.White.copy(alpha = 0.28f)
+                drawLine(c, Offset(p, p), Offset(p + len, p), 1.8f)
+                drawLine(c, Offset(p, p), Offset(p, p + len), 1.8f)
+                drawLine(c, Offset(size.width - p, p), Offset(size.width - p - len, p), 1.8f)
+                drawLine(c, Offset(size.width - p, p), Offset(size.width - p, p + len), 1.8f)
+                drawLine(c, Offset(p, size.height - p), Offset(p + len, size.height - p), 1.8f)
+                drawLine(c, Offset(p, size.height - p), Offset(p, size.height - p - len), 1.8f)
+                drawLine(c, Offset(size.width - p, size.height - p), Offset(size.width - p - len, size.height - p), 1.8f)
+                drawLine(c, Offset(size.width - p, size.height - p), Offset(size.width - p, size.height - p - len), 1.8f)
+
+                if (horizonNorm != null) {
+                    val hy = size.height * horizonNorm.coerceIn(0.35f, 0.85f)
+                    drawLine(ExpSky.copy(alpha = 0.85f), Offset(0f, hy), Offset(size.width, hy), 2.5f)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xC80E0F11))
+                    .border(1.dp, ExpBorder, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (modeTag != null) ExpSky else ExpVermilion)
+                )
+                val extra = if (modeTag != null) "  •  $modeTag" else ""
+                Text(
+                    text = "F${scrubIndex + 1}/$frameCount  •  $aspectLabel$extra",
                     style = TextStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
@@ -187,120 +455,45 @@ fun ExportStudioScreen(
             }
         }
 
-        // Inset Matte Hardware Viewfinder Preview + Scrub Well
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(ExpWell)
-                .border(1.dp, ExpBorder, RoundedCornerShape(24.dp))
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
+        if (frameCount > 1) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(216.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(ExpChassis)
-                    .border(1.dp, ExpBorder, RoundedCornerShape(18.dp)),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val bmp = previewBitmap.value
-                if (bmp != null) {
-                    Image(
-                        bitmap = bmp,
-                        contentDescription = "Frame preview",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                Text(
+                    text = "SCRUB",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = ExpTextMuted
+                )
+                Slider(
+                    value = scrubIndex.toFloat(),
+                    onValueChange = { onScrubChange(it.toInt()) },
+                    valueRange = 0f..(frameCount - 1).toFloat(),
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = ExpTextPrimary,
+                        activeTrackColor = ExpTextPrimary,
+                        inactiveTrackColor = ExpActivePill
                     )
-                } else {
-                    Text(
-                        text = "LOADING FRAME…",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        color = ExpTextMuted
-                    )
-                }
-
-                // Subtle viewfinder framing corners
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val p = 14f
-                    val len = 18f
-                    val c = Color.White.copy(alpha = 0.28f)
-                    drawLine(c, Offset(p, p), Offset(p + len, p), 1.8f)
-                    drawLine(c, Offset(p, p), Offset(p, p + len), 1.8f)
-                    drawLine(c, Offset(size.width - p, p), Offset(size.width - p - len, p), 1.8f)
-                    drawLine(c, Offset(size.width - p, p), Offset(size.width - p, p + len), 1.8f)
-                    drawLine(c, Offset(p, size.height - p), Offset(p + len, size.height - p), 1.8f)
-                    drawLine(c, Offset(p, size.height - p), Offset(p, size.height - p - len), 1.8f)
-                    drawLine(c, Offset(size.width - p, size.height - p), Offset(size.width - p - len, size.height - p), 1.8f)
-                    drawLine(c, Offset(size.width - p, size.height - p), Offset(size.width - p, size.height - p - len), 1.8f)
-                }
-
-                // Top-left matte frame HUD pill
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xC80E0F11))
-                        .border(1.dp, ExpBorder, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(ExpVermilion)
-                    )
-                    Text(
-                        text = "F${scrubIndex + 1}/${frameFiles.size}  •  ${settings.aspectPreset.label}",
-                        style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = ExpTextPrimary,
-                            fontFeatureSettings = "tnum"
-                        )
-                    )
-                }
-            }
-
-            if (frameFiles.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "SCRUB",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        color = ExpTextMuted
-                    )
-                    Slider(
-                        value = scrubIndex.toFloat(),
-                        onValueChange = { scrubIndex = it.toInt() },
-                        valueRange = 0f..(frameFiles.size - 1).toFloat(),
-                        modifier = Modifier.weight(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = ExpTextPrimary,
-                            activeTrackColor = ExpTextPrimary,
-                            inactiveTrackColor = ExpActivePill
-                        )
-                    )
-                }
+                )
             }
         }
+    }
+}
 
-        // Format Toggles: FPS, Resolution, Codec, Aspect
+@Composable
+private fun VideoExportTab(
+    settings: ExportSettings,
+    fgFrameCount: Int,
+    onUpdateSettings: (ExportSettings) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         StudioSection("OUTPUT FORMAT") {
             ToggleRow("FPS", listOf(24, 30, 60), settings.fps, { "${it}fps" }) {
                 onUpdateSettings(settings.copy(fps = it))
@@ -316,8 +509,7 @@ fun ExportStudioScreen(
             }
         }
 
-        // Deflicker & Motion Trails
-        StudioSection("DEFLICKER & MOTION TRAILS") {
+        StudioSection("DEFLICKER & DUAL-ZONE FG") {
             StudioSlider(
                 label = "DEFLICKER STRENGTH",
                 valueText = "${(settings.deflickerStrength * 100).toInt()}%",
@@ -329,48 +521,31 @@ fun ExportStudioScreen(
             StudioSlider(
                 label = "MOTION BLUR TRAILS",
                 valueText = "${(settings.motionBlurTrail * 100).toInt()}%",
-                guide = "Frame blending for silky clouds, traffic, and star trails.",
+                guide = "Frame blending for silky clouds and traffic streaks.",
                 value = settings.motionBlurTrail,
                 range = 0f..0.92f,
                 onValueChange = { onUpdateSettings(settings.copy(motionBlurTrail = it)) }
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(ExpTrack)
-                    .border(1.dp, ExpBorder, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "STAR TRAIL STACK (MAX BLEND)",
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.6.sp,
-                        color = ExpTextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "OpenGL max() lighten blend for Milky Way & comet streaks.",
-                        fontSize = 10.sp,
-                        color = ExpTextMuted
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                    checked = settings.starTrailLightenBlend,
-                    onCheckedChange = { onUpdateSettings(settings.copy(starTrailLightenBlend = it)) },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = ExpVermilion,
-                        uncheckedThumbColor = ExpTextMuted,
-                        uncheckedTrackColor = ExpActivePill,
-                        uncheckedBorderColor = ExpBorder
-                    )
+            StudioSwitchRow(
+                title = "DUAL-ZONE FG BLEND",
+                subtitle = if (fgFrameCount > 0) {
+                    "Blends $fgFrameCount saved FG frames softly below horizon."
+                } else {
+                    "No FG frames in this session (enable FG during capture)."
+                },
+                checked = settings.dualZoneFgBlend && fgFrameCount > 0,
+                enabled = fgFrameCount > 0,
+                accentColor = ExpSky,
+                onCheckedChange = { onUpdateSettings(settings.copy(dualZoneFgBlend = it)) }
+            )
+            if (settings.dualZoneFgBlend && fgFrameCount > 0) {
+                StudioSlider(
+                    label = "HORIZON SPLIT LINE",
+                    valueText = "${(settings.dualZoneHorizon * 100).toInt()}%",
+                    guide = "Blue line in preview marks sky-to-foreground feather.",
+                    value = settings.dualZoneHorizon,
+                    range = 0.35f..0.85f,
+                    onValueChange = { onUpdateSettings(settings.copy(dualZoneHorizon = it)) }
                 )
             }
             StudioSlider(
@@ -383,7 +558,6 @@ fun ExportStudioScreen(
             )
         }
 
-        // Speed Ramp Curve Selector
         StudioSection("SPEED RAMP CURVE") {
             Row(
                 modifier = Modifier
@@ -422,7 +596,6 @@ fun ExportStudioScreen(
             GuideBanner(text = settings.speedRampType.fieldGuide)
         }
 
-        // Color Grade Sliders
         StudioSection("COLOR GRADE (OPENGL ES 3.0)") {
             StudioSlider(
                 label = "EXPOSURE TRIM",
@@ -465,143 +638,291 @@ fun ExportStudioScreen(
                 onValueChange = { onUpdateSettings(settings.copy(vignette = it)) }
             )
         }
+    }
+}
 
-        // Export Progress / Status Banner (CANCEL EXPORT only — MediaCodec/MediaMuxer safe)
-        if (exportProgress.running) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(ExpWell)
-                    .border(1.dp, ExpVermilion.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = exportProgress.statusText,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ExpTextPrimary,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "${(exportProgress.fraction * 100).toInt()}%",
-                        style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = ExpVermilion,
-                            fontFeatureSettings = "tnum"
-                        )
-                    )
-                }
-                LinearProgressIndicator(
-                    progress = { exportProgress.fraction.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp)),
-                    color = ExpVermilion,
-                    trackColor = ExpActivePill
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(ExpChassis)
-                        .border(1.dp, ExpVermilion.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
-                        .bouncyClick(onClick = onCancelExport),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = null,
-                        tint = ExpVermilion,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "CANCEL EXPORT",
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 0.8.sp,
-                        color = ExpVermilion
-                    )
-                }
+@Composable
+private fun StarTrailExportTab(
+    settings: ExportSettings,
+    frameCount: Int,
+    fgFrameCount: Int,
+    onUpdateSettings: (ExportSettings) -> Unit
+) {
+    val maxTrim = (frameCount - 10).coerceAtLeast(0).coerceAtMost(200)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StudioSection("STAR TRAIL MODE") {
+            ToggleRow("STYLE", StarTrailMode.entries, settings.starTrailMode, { it.label }) {
+                onUpdateSettings(settings.copy(starTrailMode = it))
             }
-        } else if (exportProgress.completed) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(ExpWell)
-                    .border(1.dp, ExpEmerald.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = ExpEmerald,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = exportProgress.statusText,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = ExpEmerald
-                )
+            GuideBanner(text = settings.starTrailMode.guide)
+            ToggleRow("FPS", listOf(24, 30, 60), settings.starTrailFps, { "${it}fps" }) {
+                onUpdateSettings(settings.copy(starTrailFps = it))
             }
-        } else if (exportProgress.errorMessage != null) {
-            GuideBanner(text = "Export error: ${exportProgress.errorMessage}", accent = ExpVermilion)
+            ToggleRow("RES", ExportResolution.entries, settings.resolution, { it.label }) {
+                onUpdateSettings(settings.copy(resolution = it))
+            }
         }
 
-        // Flat Matte Vermilion Stadium Export CTA
-        if (!exportProgress.running) {
-            val enabled = frameFiles.isNotEmpty()
+        StudioSection("TRAIL PHYSICS & SPEED") {
+            StudioSlider(
+                label = "VIDEO SPEED / PLAYBACK",
+                valueText = String.format(Locale.US, "%.1f×", settings.starSpeedMult),
+                guide = "Higher speed makes shorter, snappier star trail videos.",
+                value = settings.starSpeedMult,
+                range = 0.5f..4.0f,
+                onValueChange = { onUpdateSettings(settings.copy(starSpeedMult = (it * 10f).roundToInt() / 10f)) }
+            )
+            if (settings.starTrailMode == StarTrailMode.COMET) {
+                StudioSlider(
+                    label = "COMET TAIL LENGTH",
+                    valueText = "${(settings.cometTailLength * 100).toInt()}%",
+                    guide = "Higher keeps longer fading streaks behind moving stars.",
+                    value = settings.cometTailLength,
+                    range = 0.25f..0.98f,
+                    onValueChange = { onUpdateSettings(settings.copy(cometTailLength = it)) }
+                )
+            }
+            StudioSlider(
+                label = "SKY BRIGHTNESS CUTOFF",
+                valueText = "${(settings.starBrightnessCutoff * 100).toInt()}%",
+                guide = "Blocks dim sensor noise & light pollution haze before stacking.",
+                value = settings.starBrightnessCutoff,
+                range = 0f..0.55f,
+                onValueChange = { onUpdateSettings(settings.copy(starBrightnessCutoff = it)) }
+            )
+            if (maxTrim > 0) {
+                StudioSlider(
+                    label = "SKIP BAD START FRAMES",
+                    valueText = "${settings.starTrimStart}F",
+                    guide = "Trims torch/shake frames from the beginning of the shoot.",
+                    value = settings.starTrimStart.toFloat(),
+                    range = 0f..maxTrim.toFloat(),
+                    onValueChange = { onUpdateSettings(settings.copy(starTrimStart = it.roundToInt())) }
+                )
+            }
+        }
+
+        StudioSection("FOREGROUND MASK") {
+            StudioSwitchRow(
+                title = "SOFT HORIZON LOCK",
+                subtitle = if (fgFrameCount > 0) {
+                    "Uses clean saved FG frame below blue line so ground stays sharp."
+                } else {
+                    "Locks ground from first clean frame so foreground won't over-brighten."
+                },
+                checked = settings.starSoftFgMask,
+                enabled = true,
+                accentColor = ExpSky,
+                onCheckedChange = { onUpdateSettings(settings.copy(starSoftFgMask = it)) }
+            )
+            if (settings.starSoftFgMask) {
+                StudioSlider(
+                    label = "HORIZON SPLIT LINE",
+                    valueText = "${(settings.dualZoneHorizon * 100).toInt()}%",
+                    guide = "Drag to align with trees, mountains, or tent roof.",
+                    value = settings.dualZoneHorizon,
+                    range = 0.35f..0.85f,
+                    onValueChange = { onUpdateSettings(settings.copy(dualZoneHorizon = it)) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportStatusBlock(
+    progress: ExportProgress,
+    onCancel: () -> Unit
+) {
+    if (progress.running) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(ExpWell)
+                .border(1.dp, ExpVermilion.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = progress.statusText,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ExpTextPrimary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${(progress.fraction * 100).toInt()}%",
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ExpVermilion,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+            }
+            LinearProgressIndicator(
+                progress = { progress.fraction.coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+                color = ExpVermilion,
+                trackColor = ExpActivePill
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
-                    .alpha(if (enabled) 1f else 0.4f)
+                    .height(46.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(ExpVermilion)
-                    .then(if (enabled) Modifier.bouncyClick(onClick = onStartExport) else Modifier),
+                    .background(ExpChassis)
+                    .border(1.dp, ExpVermilion.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                    .bouncyClick(onClick = onCancel),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Default.MovieCreation,
+                    imageVector = Icons.Default.Close,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
+                    tint = ExpVermilion,
+                    modifier = Modifier.size(16.dp)
                 )
-                Spacer(modifier = Modifier.width(9.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "EXPORT ${settings.fps}FPS ${settings.resolution.label} TO GALLERY",
+                    text = "CANCEL EXPORT",
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.7.sp,
-                    color = Color.White
+                    fontSize = 11.sp,
+                    letterSpacing = 0.8.sp,
+                    color = ExpVermilion
                 )
             }
         }
+    } else if (progress.completed) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(ExpWell)
+                .border(1.dp, ExpEmerald.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = ExpEmerald,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = progress.statusText,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                color = ExpEmerald
+            )
+        }
+    } else if (progress.errorMessage != null) {
+        GuideBanner(text = "Export error: ${progress.errorMessage}", accent = ExpVermilion)
+    }
+}
 
-        Spacer(modifier = Modifier.height(12.dp))
+@Composable
+private fun PrimaryStudioButton(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    bgColor: Color,
+    borderColor: Color,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .alpha(if (enabled) 1f else 0.4f)
+            .clip(RoundedCornerShape(999.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(999.dp))
+            .then(if (enabled) Modifier.bouncyClick(onClick = onClick) else Modifier),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(9.dp))
+        Text(
+            text = label,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.5.sp,
+            letterSpacing = 0.7.sp,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun StudioSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    accentColor: Color,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.5f)
+            .clip(RoundedCornerShape(16.dp))
+            .background(ExpTrack)
+            .border(1.dp, ExpBorder, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                letterSpacing = 0.6.sp,
+                color = ExpTextPrimary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(text = subtitle, fontSize = 10.sp, color = ExpTextMuted)
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = accentColor,
+                uncheckedThumbColor = ExpTextMuted,
+                uncheckedTrackColor = ExpActivePill,
+                uncheckedBorderColor = ExpBorder
+            )
+        )
     }
 }
 
