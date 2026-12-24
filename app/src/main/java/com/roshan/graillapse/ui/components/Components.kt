@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -34,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +39,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.roshan.graillapse.engine.ExposureFormat
 import com.roshan.graillapse.ui.theme.GrailColors
+
+private val HardwareWellBg = Color(0xFF17181B)
+private val HardwareWellBorder = Color.White.copy(alpha = 0.09f)
+private val HardwareMutedText = Color(0xFF838892)
+private val HardwareTextPrimary = Color(0xFFF5F5F7)
+private val MatteVermilion = Color(0xFFD62218)
 
 @Composable
 fun LivePreviewBox(
@@ -53,9 +57,9 @@ fun LivePreviewBox(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(GrailColors.Surface)
-            .border(1.dp, GrailColors.Border, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(HardwareWellBg)
+            .border(1.dp, HardwareWellBorder, RoundedCornerShape(22.dp))
     ) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -91,13 +95,11 @@ fun LivePreviewBox(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val len = 22f
             val stroke = 2f
-            val color = Color.White.copy(alpha = 0.25f)
-            // Rule of thirds hairline guides
-            drawLine(color.copy(alpha = 0.12f), Offset(size.width / 3f, 0f), Offset(size.width / 3f, size.height), 1f)
-            drawLine(color.copy(alpha = 0.12f), Offset(size.width * 2f / 3f, 0f), Offset(size.width * 2f / 3f, size.height), 1f)
-            drawLine(color.copy(alpha = 0.12f), Offset(0f, size.height / 3f), Offset(size.width, size.height / 3f), 1f)
-            drawLine(color.copy(alpha = 0.12f), Offset(0f, size.height * 2f / 3f), Offset(size.width, size.height * 2f / 3f), 1f)
-            // Corners
+            val color = Color.White.copy(alpha = 0.22f)
+            drawLine(color.copy(alpha = 0.10f), Offset(size.width / 3f, 0f), Offset(size.width / 3f, size.height), 1f)
+            drawLine(color.copy(alpha = 0.10f), Offset(size.width * 2f / 3f, 0f), Offset(size.width * 2f / 3f, size.height), 1f)
+            drawLine(color.copy(alpha = 0.10f), Offset(0f, size.height / 3f), Offset(size.width, size.height / 3f), 1f)
+            drawLine(color.copy(alpha = 0.10f), Offset(0f, size.height * 2f / 3f), Offset(size.width, size.height * 2f / 3f), 1f)
             val p = 18f
             drawLine(color, Offset(p, p), Offset(p + len, p), stroke)
             drawLine(color, Offset(p, p), Offset(p, p + len), stroke)
@@ -109,14 +111,14 @@ fun LivePreviewBox(
             drawLine(color, Offset(size.width - p, size.height - p), Offset(size.width - p, size.height - p - len), stroke)
         }
 
-        // Top-left status pill
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(10.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color.Black.copy(alpha = 0.65f))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xB80E0F11))
+                .border(1.dp, HardwareWellBorder, RoundedCornerShape(999.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -129,7 +131,7 @@ fun LivePreviewBox(
             Text(
                 text = badgeText,
                 style = MaterialTheme.typography.labelSmall,
-                color = GrailColors.TextPrimary
+                color = HardwareTextPrimary
             )
         }
 
@@ -138,7 +140,7 @@ fun LivePreviewBox(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.58f))
+                    .background(Color(0xC20E0F11))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 overlayBottom()
@@ -151,28 +153,29 @@ fun LivePreviewBox(
 fun GuideBanner(
     text: String,
     modifier: Modifier = Modifier,
-    accent: Color = GrailColors.Yellow
+    accent: Color = MatteVermilion
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(GrailColors.SurfaceElevated)
-            .border(1.dp, GrailColors.Border, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF121316))
+            .border(1.dp, HardwareWellBorder, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = Icons.Default.Info,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(16.dp)
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(accent)
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(9.dp))
         Text(
             text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = GrailColors.TextPrimary,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = HardwareMutedText,
             maxLines = 2
         )
     }
@@ -191,23 +194,38 @@ fun ExposureDial(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        DialMetric("SHUTTER", ExposureFormat.formatShutter(exposureNs), GrailColors.Yellow)
-        DialMetric("ISO", iso.toString(), GrailColors.TextPrimary)
-        DialMetric("LUMA", String.format("%.0f", luma), GrailColors.Cyan)
-        DialMetric("RAMP EV", ExposureFormat.formatEv(evShift), if (evShift != 0f) GrailColors.Yellow else GrailColors.Green)
+        DialMetric("SHUTTER", ExposureFormat.formatShutter(exposureNs), HardwareTextPrimary)
+        DialMetric("ISO", iso.toString(), HardwareTextPrimary)
+        DialMetric("LUMA", String.format("%.0f", luma), Color(0xFF38BDF8))
+        DialMetric(
+            "RAMP EV",
+            ExposureFormat.formatEv(evShift),
+            if (evShift != 0f) Color(0xFFF59E0B) else GrailColors.Green
+        )
     }
 }
 
 @Composable
 private fun DialMetric(label: String, value: String, valueColor: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = GrailColors.TextMuted)
+        Text(
+            text = label,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 9.sp,
+            letterSpacing = 0.8.sp,
+            color = HardwareMutedText
+        )
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = value,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = valueColor
+            style = TextStyle(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp,
+                color = valueColor,
+                fontFeatureSettings = "tnum"
+            )
         )
     }
 }
@@ -224,11 +242,18 @@ fun FocusSlider(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("MANUAL FOCUS", style = MaterialTheme.typography.labelSmall, color = GrailColors.TextSecondary)
+            Text(
+                text = "MANUAL FOCUS",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                color = HardwareMutedText
+            )
             Text(
                 text = if (focusDiopters <= 0.02f) "∞ INFINITY LOCK" else String.format("%.2f D", focusDiopters),
-                style = MaterialTheme.typography.labelSmall,
-                color = if (focusDiopters <= 0.02f) GrailColors.Green else GrailColors.Yellow
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                color = if (focusDiopters <= 0.02f) GrailColors.Green else HardwareTextPrimary
             )
         }
         Slider(
@@ -236,9 +261,9 @@ fun FocusSlider(
             onValueChange = onValueChange,
             valueRange = 0f..maxDiopters.coerceAtLeast(0.1f),
             colors = SliderDefaults.colors(
-                thumbColor = GrailColors.Yellow,
-                activeTrackColor = GrailColors.Yellow,
-                inactiveTrackColor = GrailColors.Border
+                thumbColor = HardwareTextPrimary,
+                activeTrackColor = HardwareTextPrimary,
+                inactiveTrackColor = Color(0xFF2B2D32)
             )
         )
     }
@@ -253,37 +278,72 @@ fun MiniLumaGraph(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(92.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(GrailColors.Surface)
-            .border(1.dp, GrailColors.Border, RoundedCornerShape(10.dp))
-            .padding(10.dp)
+            .height(96.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(HardwareWellBg)
+            .border(1.dp, HardwareWellBorder, RoundedCornerShape(20.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("LUMA (TRIMMED Y)", style = MaterialTheme.typography.labelSmall, color = GrailColors.Cyan)
-            Text("EV RAMP", style = MaterialTheme.typography.labelSmall, color = GrailColors.Yellow)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF38BDF8))
+                )
+                Text(
+                    text = "LUMA (TRIMMED Y)",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = HardwareMutedText
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF59E0B))
+                )
+                Text(
+                    text = "EV RAMP",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.6.sp,
+                    color = HardwareMutedText
+                )
+            }
         }
 
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 16.dp)
+                .padding(top = 18.dp)
         ) {
             val w = size.width
             val h = size.height
 
-            // Midline guide
-            drawLine(
-                color = GrailColors.Border,
-                start = Offset(0f, h / 2f),
-                end = Offset(w, h / 2f),
-                strokeWidth = 1f
-            )
+            // Subtle hardware oscilloscope guide lines
+            val guideColor = Color.White.copy(alpha = 0.06f)
+            drawLine(guideColor, Offset(0f, h * 0.25f), Offset(w, h * 0.25f), 1f)
+            drawLine(Color.White.copy(alpha = 0.11f), Offset(0f, h * 0.5f), Offset(w, h * 0.5f), 1f)
+            drawLine(guideColor, Offset(0f, h * 0.75f), Offset(w, h * 0.75f), 1f)
 
             if (lumaHistory.size >= 2) {
                 val path = Path()
@@ -293,20 +353,20 @@ fun MiniLumaGraph(
                     val y = h - ((value / 255f).coerceIn(0f, 1f) * h)
                     if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
-                drawPath(path, color = GrailColors.Cyan, style = Stroke(width = 3f, cap = StrokeCap.Round))
+                drawPath(path, color = Color(0xFF38BDF8), style = Stroke(width = 2.8f, cap = StrokeCap.Round))
             }
 
             if (evHistory.size >= 2) {
                 val path = Path()
                 val step = w / (evHistory.size - 1).coerceAtLeast(1)
-                val maxRange = 6f // +/- 6 EV displayed cleanly
+                val maxRange = 6f
                 evHistory.forEachIndexed { idx, ev ->
                     val x = idx * step
                     val norm = ((ev / maxRange) * 0.5f + 0.5f).coerceIn(0f, 1f)
                     val y = h - (norm * h)
                     if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
                 }
-                drawPath(path, color = GrailColors.Yellow, style = Stroke(width = 2.5f, cap = StrokeCap.Round))
+                drawPath(path, color = Color(0xFFF59E0B), style = Stroke(width = 2.4f, cap = StrokeCap.Round))
             }
         }
     }

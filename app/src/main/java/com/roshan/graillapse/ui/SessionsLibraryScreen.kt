@@ -7,49 +7,64 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.roshan.graillapse.engine.SessionSummary
-import com.roshan.graillapse.ui.theme.GrailColors
+import com.roshan.graillapse.ui.components.bouncyClick
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val LibChassis = Color(0xFF0E0F11)
+private val LibWell = Color(0xFF17181B)
+private val LibActivePill = Color(0xFF2B2D32)
+private val LibBorder = Color.White.copy(alpha = 0.09f)
+private val LibBorderActive = Color.White.copy(alpha = 0.22f)
+private val LibTextPrimary = Color(0xFFF5F5F7)
+private val LibTextMuted = Color(0xFF838892)
+private val LibVermilion = Color(0xFFD62218)
+private val LibEmerald = Color(0xFF22C55E)
 
 @Composable
 fun SessionsLibraryScreen(
@@ -62,54 +77,130 @@ fun SessionsLibraryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(GrailColors.Black)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .background(LibChassis)
+            .displayCutoutPadding()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
+        // Matte Hardware Top Header
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = GrailColors.TextPrimary)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(LibWell)
+                        .border(1.dp, LibBorder, CircleShape)
+                        .bouncyClick(onClick = onBack),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = LibTextPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = "SESSIONS LIBRARY",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        letterSpacing = 0.8.sp,
+                        color = LibTextPrimary
+                    )
+                    Text(
+                        text = "ISOLATED SHOOT ARCHIVE",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.6.sp,
+                        color = LibTextMuted
+                    )
+                }
             }
-            Column {
+
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(LibWell)
+                    .border(1.dp, LibBorder, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
                 Text(
-                    text = "SESSIONS LIBRARY",
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                    color = GrailColors.TextPrimary
-                )
-                Text(
-                    text = "${sessions.size} saved project(s)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = GrailColors.TextMuted
+                    text = "${sessions.size} SAVED",
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp,
+                        color = LibTextPrimary,
+                        fontFeatureSettings = "tnum"
+                    )
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         if (sessions.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Default.MovieCreation,
-                        contentDescription = null,
-                        tint = GrailColors.TextMuted,
-                        modifier = Modifier.size(44.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(LibWell)
+                        .border(1.dp, LibBorder, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 24.dp, vertical = 34.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(LibChassis)
+                            .border(1.dp, LibBorder, RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MovieCreation,
+                            contentDescription = null,
+                            tint = LibTextMuted,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "No timelapse sessions yet",
+                        color = LibTextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("No timelapse sessions yet", style = MaterialTheme.typography.titleMedium)
-                    Text("Capture a sunset, clouds, or astro run to see it here.", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Capture a sunset, clouds, or astro run to see your projects here.",
+                        color = LibTextMuted,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 18.sp
+                    )
                 }
             }
         } else {
             LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(sessions, key = { it.sessionId }) { session ->
@@ -142,21 +233,24 @@ private fun SessionCard(
         }
     }
 
+    val dateStr = SimpleDateFormat("dd MMM • HH:mm", Locale.US).format(Date(session.createdAtMs))
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(GrailColors.Surface)
-            .border(1.dp, GrailColors.Border, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(LibWell)
+            .border(1.dp, LibBorder, RoundedCornerShape(22.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(GrailColors.SurfaceElevated),
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LibChassis)
+                    .border(1.dp, LibBorder, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 val bmp = thumb.value
@@ -168,60 +262,152 @@ private fun SessionCard(
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
-                    Text(session.presetId.shortTag, style = MaterialTheme.typography.labelSmall, color = GrailColors.TextMuted)
+                    Text(
+                        text = session.presetId.shortTag,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = LibTextMuted
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
                     text = session.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = GrailColors.TextPrimary,
-                    maxLines = 1
+                    color = LibTextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                val dateStr = SimpleDateFormat("dd MMM • HH:mm", Locale.US).format(Date(session.createdAtMs))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(LibChassis)
+                            .border(1.dp, LibBorder, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = session.presetId.name,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = LibTextPrimary
+                        )
+                    }
+                    Text(
+                        text = dateStr,
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = LibTextMuted,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                }
+
                 Text(
-                    text = "${session.presetId.name}  •  $dateStr",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = GrailColors.Yellow
-                )
-                Text(
-                    text = "${session.frameCount} frames  •  ${String.format("%.1fs", session.estimated60FpsDurationSec)} @60fps  •  ${String.format("%.1fs", session.estimated30FpsDurationSec)} @30fps",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 12.sp
+                    text = "${session.frameCount}F  •  ${String.format(Locale.US, "%.1fs", session.estimated60FpsDurationSec)} @60  •  ${String.format(Locale.US, "%.1fs", session.estimated30FpsDurationSec)} @30",
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = LibTextMuted,
+                        fontFeatureSettings = "tnum"
+                    )
                 )
             }
 
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = GrailColors.Red.copy(alpha = 0.85f))
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(LibChassis)
+                    .border(1.dp, LibBorder, CircleShape)
+                    .bouncyClick(onClick = onDelete),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Delete",
+                    tint = LibTextMuted,
+                    modifier = Modifier.size(17.dp)
+                )
             }
         }
 
+        // Tactile Hardware Action Row
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedButton(
-                onClick = onResume,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(8.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(LibActivePill)
+                    .border(1.dp, LibBorderActive, RoundedCornerShape(999.dp))
+                    .bouncyClick(onClick = onResume),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = GrailColors.Green, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("RESUME", style = MaterialTheme.typography.labelSmall, color = GrailColors.Green)
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    tint = LibEmerald,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = "RESUME",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.6.sp,
+                    color = LibTextPrimary
+                )
             }
-            Button(
-                onClick = onExport,
-                enabled = session.frameCount > 0,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = GrailColors.Yellow)
+
+            val canExport = session.frameCount > 0
+            Row(
+                modifier = Modifier
+                    .weight(1.25f)
+                    .height(44.dp)
+                    .alpha(if (canExport) 1f else 0.4f)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(LibVermilion)
+                    .then(if (canExport) Modifier.bouncyClick(onClick = onExport) else Modifier),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.MovieCreation, contentDescription = null, tint = GrailColors.Black, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("EXPORT STUDIO", style = MaterialTheme.typography.labelSmall, color = GrailColors.Black)
+                Icon(
+                    imageVector = Icons.Default.MovieCreation,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "EXPORT STUDIO",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.6.sp,
+                    color = Color.White
+                )
             }
         }
     }

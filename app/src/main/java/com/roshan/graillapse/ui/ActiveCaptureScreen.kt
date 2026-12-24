@@ -2,17 +2,19 @@ package com.roshan.graillapse.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,12 +25,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,8 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.roshan.graillapse.engine.CaptureFsmState
@@ -50,10 +50,22 @@ import com.roshan.graillapse.engine.RuntimeState
 import com.roshan.graillapse.ui.components.ExposureDial
 import com.roshan.graillapse.ui.components.MiniLumaGraph
 import com.roshan.graillapse.ui.components.OledStealthOverlay
-import com.roshan.graillapse.ui.theme.GrailColors
+import com.roshan.graillapse.ui.components.bouncyClick
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val CapChassis = Color(0xFF0E0F11)
+private val CapWell = Color(0xFF17181B)
+private val CapActivePill = Color(0xFF2B2D32)
+private val CapBorder = Color.White.copy(alpha = 0.09f)
+private val CapBorderActive = Color.White.copy(alpha = 0.24f)
+private val CapTextPrimary = Color(0xFFF5F5F7)
+private val CapTextMuted = Color(0xFF838892)
+private val CapVermilion = Color(0xFFD62218)
+private val CapEmerald = Color(0xFF22C55E)
+private val CapAmber = Color(0xFFF59E0B)
+private val CapSky = Color(0xFF38BDF8)
 
 @Composable
 fun ActiveCaptureScreen(
@@ -66,6 +78,7 @@ fun ActiveCaptureScreen(
 ) {
     var oledDimmed by remember { mutableStateOf(false) }
     var autoDimArmed by remember { mutableStateOf(true) }
+
     // True overnight OLED Blackout: auto-dims to 0% black 15s after capture starts
     LaunchedEffect(state.fsmState, oledDimmed, autoDimArmed) {
         if (state.fsmState == CaptureFsmState.CAPTURING && !oledDimmed && autoDimArmed) {
@@ -78,15 +91,18 @@ fun ActiveCaptureScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(GrailColors.Black)
+            .background(CapChassis)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .displayCutoutPadding()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Status Header
+            // Top Matte Hardware Status Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -95,20 +111,20 @@ fun ActiveCaptureScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(GrailColors.SurfaceElevated)
-                        .border(1.dp, GrailColors.Border, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(CapWell)
+                        .border(1.dp, CapBorder, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
                 ) {
                     val dotColor = when (state.fsmState) {
-                        CaptureFsmState.CAPTURING -> GrailColors.Red
-                        CaptureFsmState.PAUSED -> GrailColors.Yellow
-                        CaptureFsmState.PRE_DELAY -> GrailColors.Yellow
-                        else -> GrailColors.Green
+                        CaptureFsmState.CAPTURING -> CapVermilion
+                        CaptureFsmState.PAUSED -> CapAmber
+                        CaptureFsmState.PRE_DELAY -> CapAmber
+                        else -> CapEmerald
                     }
                     Box(
                         modifier = Modifier
-                            .size(9.dp)
+                            .size(8.dp)
                             .clip(CircleShape)
                             .background(dotColor)
                     )
@@ -119,25 +135,43 @@ fun ActiveCaptureScreen(
                         } else {
                             state.fsmState.displayLabel
                         },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = GrailColors.TextPrimary
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.8.sp,
+                        color = CapTextPrimary
                     )
                 }
 
-                Text(
-                    text = "BAT ${state.batteryPercent}%  •  ${state.freeStorageMb}MB",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state.batteryPercent <= 15 || state.freeStorageMb < 500L) {
-                        GrailColors.Red
-                    } else {
-                        GrailColors.TextSecondary
-                    }
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(CapWell)
+                        .border(1.dp, CapBorder, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    val lowResource = state.batteryPercent <= 15 || state.freeStorageMb < 500L
+                    Text(
+                        text = "BAT ${state.batteryPercent}%  •  ${state.freeStorageMb}MB",
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (lowResource) CapVermilion else CapTextMuted,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                }
             }
 
-            // Giant Monospace Shot Counter
+            // Hero Hardware Counter Well
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(CapWell)
+                    .border(1.dp, CapBorder, RoundedCornerShape(26.dp))
+                    .padding(horizontal = 18.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val targetStr = if (state.targetShots > 0) String.format(Locale.US, "%03d", state.targetShots) else "∞"
@@ -145,25 +179,30 @@ fun ActiveCaptureScreen(
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = shotStr,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 68.sp,
-                        letterSpacing = (-2).sp,
-                        color = GrailColors.TextPrimary
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 68.sp,
+                            letterSpacing = (-2).sp,
+                            color = CapTextPrimary,
+                            fontFeatureSettings = "tnum"
+                        )
                     )
                     Text(
                         text = "/$targetStr",
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 26.sp,
-                        color = GrailColors.TextMuted,
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 24.sp,
+                            color = CapTextMuted,
+                            fontFeatureSettings = "tnum"
+                        ),
                         modifier = Modifier.padding(bottom = 12.dp, start = 4.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
-                // Red/Yellow Progress Rail
                 val progress = if (state.targetShots > 0) {
                     (state.shotsCaptured.toFloat() / state.targetShots).coerceIn(0f, 1f)
                 } else {
@@ -174,12 +213,12 @@ fun ActiveCaptureScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = if (state.fsmState == CaptureFsmState.CAPTURING) GrailColors.Red else GrailColors.Yellow,
-                    trackColor = GrailColors.Border
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = if (state.fsmState == CaptureFsmState.CAPTURING) CapVermilion else CapAmber,
+                    trackColor = CapActivePill
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 val remainingShots = (state.targetShots - state.shotsCaptured).coerceAtLeast(0)
                 val etaRemainingMs = if (state.targetShots > 0) {
@@ -198,31 +237,45 @@ fun ActiveCaptureScreen(
                 ) {
                     Text(
                         text = "ELAPSED ${ExposureFormat.formatDuration(state.elapsedMs)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = GrailColors.TextSecondary
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = CapTextMuted,
+                            fontFeatureSettings = "tnum"
+                        )
                     )
                     Text(
                         text = if (etaRemainingMs > 0L) "ETA ${ExposureFormat.formatDuration(etaRemainingMs)}" else "UNLIMITED",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFFFF7A52)
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CapTextPrimary,
+                            fontFeatureSettings = "tnum"
+                        )
                     )
                     Text(
-                        text = if (etaRemainingMs > 0L) "DONE ~$finishClock" else "INT ${String.format("%.1fs", state.effectiveIntervalMs / 1000f)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = GrailColors.Green
+                        text = if (etaRemainingMs > 0L) "DONE ~$finishClock" else "INT ${String.format(Locale.US, "%.1fs", state.effectiveIntervalMs / 1000f)}",
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CapEmerald,
+                            fontFeatureSettings = "tnum"
+                        )
                     )
                 }
             }
 
-            // Exposure Dial + Live EV/Luma Graph
+            // Exposure Dial + Live EV/Luma Scope + Hardware Nudge Dock
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(GrailColors.Surface)
-                        .border(1.dp, GrailColors.Border, RoundedCornerShape(12.dp))
-                        .padding(14.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(CapWell)
+                        .border(1.dp, CapBorder, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
                     ExposureDial(
                         exposureNs = state.currentExposureNs,
@@ -237,49 +290,81 @@ fun ActiveCaptureScreen(
                     evHistory = state.evHistory
                 )
 
-                // Live +/- 1/3 EV Nudge Row (without pausing capture)
+                // Tactile +/- 1/3 EV & OLED Dim Hardware Wells
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = { onNudgeEv(-1) },
+                    Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(10.dp)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(CapWell)
+                            .border(1.dp, CapBorder, RoundedCornerShape(16.dp))
+                            .bouncyClick { onNudgeEv(-1) },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Remove, contentDescription = null, tint = GrailColors.TextPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("1/3 EV", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = GrailColors.TextPrimary)
+                        Icon(Icons.Default.Remove, contentDescription = null, tint = CapTextPrimary, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "1/3 EV",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = CapTextPrimary
+                        )
                     }
 
-                    OutlinedButton(
-                        onClick = { oledDimmed = true },
-                        modifier = Modifier.height(48.dp),
-                        shape = RoundedCornerShape(10.dp)
+                    Row(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(CapActivePill)
+                            .border(1.dp, CapBorderActive, RoundedCornerShape(16.dp))
+                            .bouncyClick { oledDimmed = true }
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.DarkMode, contentDescription = "Dim OLED", tint = GrailColors.Yellow, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("DIM", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = GrailColors.Yellow)
+                        Icon(Icons.Default.DarkMode, contentDescription = "Dim OLED", tint = CapAmber, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "DIM",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = CapTextPrimary
+                        )
                     }
 
-                    OutlinedButton(
-                        onClick = { onNudgeEv(+1) },
+                    Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
-                        shape = RoundedCornerShape(10.dp)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(CapWell)
+                            .border(1.dp, CapBorder, RoundedCornerShape(16.dp))
+                            .bouncyClick { onNudgeEv(+1) },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = GrailColors.TextPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("1/3 EV", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = GrailColors.TextPrimary)
+                        Icon(Icons.Default.Add, contentDescription = null, tint = CapTextPrimary, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "1/3 EV",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = CapTextPrimary
+                        )
                     }
                 }
             }
 
-            // Bottom Controls: Status + Pause + Emergency STOP
+            // Bottom Controls: Status + Remote + Pause + Flat Matte Vermilion STOP
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -288,37 +373,52 @@ fun ActiveCaptureScreen(
                 ) {
                     Text(
                         text = state.statusMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = GrailColors.TextMuted,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        color = CapTextMuted,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (remoteUrl != null) "REMOTE ON" else "REMOTE OFF",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (remoteUrl != null) GrailColors.Green else GrailColors.TextSecondary,
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(if (remoteUrl != null) Color(0x2822C55E) else GrailColors.SurfaceElevated)
+                            .background(if (remoteUrl != null) CapEmerald.copy(alpha = 0.16f) else CapWell)
                             .border(
                                 1.dp,
-                                if (remoteUrl != null) GrailColors.Green.copy(alpha = 0.6f) else GrailColors.Border,
+                                if (remoteUrl != null) CapEmerald.copy(alpha = 0.55f) else CapBorder,
                                 RoundedCornerShape(999.dp)
                             )
-                            .clickable(onClick = onToggleRemote)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                            .bouncyClick(onClick = onToggleRemote)
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (remoteUrl != null) CapEmerald else CapTextMuted)
+                        )
+                        Text(
+                            text = if (remoteUrl != null) "REMOTE ON" else "REMOTE OFF",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (remoteUrl != null) CapEmerald else CapTextMuted
+                        )
+                    }
                 }
+
                 if (remoteUrl != null) {
                     Text(
                         text = "Tent Browser: $remoteUrl",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
-                        color = Color(0xFF38BDF8),
-                        maxLines = 1
+                        color = CapSky,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -326,42 +426,62 @@ fun ActiveCaptureScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = onTogglePause,
+                    val isPaused = state.fsmState == CaptureFsmState.PAUSED
+                    Row(
                         modifier = Modifier
                             .weight(1f)
-                            .height(54.dp),
-                        shape = RoundedCornerShape(12.dp)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(CapWell)
+                            .border(
+                                1.dp,
+                                if (isPaused) CapAmber.copy(alpha = 0.55f) else CapBorderActive,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .bouncyClick(onClick = onTogglePause),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val isPaused = state.fsmState == CaptureFsmState.PAUSED
                         Icon(
                             imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
                             contentDescription = null,
-                            tint = GrailColors.Yellow
+                            tint = if (isPaused) CapAmber else CapTextPrimary,
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isPaused) "RESUME" else "PAUSE",
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            color = GrailColors.Yellow
+                            fontSize = 12.sp,
+                            letterSpacing = 0.7.sp,
+                            color = if (isPaused) CapAmber else CapTextPrimary
                         )
                     }
 
-                    Button(
-                        onClick = onStop,
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(54.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = GrailColors.Red)
+                            .weight(1.15f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(CapVermilion)
+                            .bouncyClick(onClick = onStop),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Stop, contentDescription = null, tint = Color.White)
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "STOP & SAVE",
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            letterSpacing = 0.7.sp,
                             color = Color.White
                         )
                     }
@@ -377,7 +497,7 @@ fun ActiveCaptureScreen(
                 "ETA ${ExposureFormat.formatDuration(etaMs)} • ~" +
                     SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(System.currentTimeMillis() + etaMs))
             } else {
-                "INTERVAL ${String.format("%.1fs", state.effectiveIntervalMs / 1000f)}"
+                "INTERVAL ${String.format(Locale.US, "%.1fs", state.effectiveIntervalMs / 1000f)}"
             }
             val prog = if (state.targetShots > 0) {
                 state.shotsCaptured.toFloat() / state.targetShots.toFloat()
@@ -412,7 +532,7 @@ fun ActiveCaptureScreen(
                 storageText = storageLabel,
                 lateCountText = state.lateCount.toString(),
                 progressFraction = prog,
-                accentColor = Color(0xFFFF4D1A),
+                accentColor = CapVermilion,
                 onWake = { oledDimmed = false }
             )
         }

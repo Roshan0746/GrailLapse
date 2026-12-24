@@ -10,14 +10,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,9 +33,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,11 +45,22 @@ import com.roshan.graillapse.engine.SessionSummary
 import com.roshan.graillapse.ui.components.bouncyClick
 import java.util.Locale
 
+private val HubChassis = Color(0xFF0E0F11)
+private val HubWell = Color(0xFF17181B)
+private val HubActivePill = Color(0xFF2B2D32)
+private val HubBorder = Color.White.copy(alpha = 0.09f)
+private val HubBorderActive = Color.White.copy(alpha = 0.22f)
+private val HubTextPrimary = Color(0xFFF5F5F7)
+private val HubTextMuted = Color(0xFF838892)
+private val HubVermilion = Color(0xFFD62218)
+private val HubEmerald = Color(0xFF22C55E)
+
 /**
- * Clean 2-Option Launch Hub shown immediately after the 900ms splash:
- * - Capture: Opens Live AE camera with a fresh isolated session folder
- * - Projects & Export: Opens separate per-session library & 60fps Export Studio
- * - Recent Session pill at bottom for 1-tap export resume
+ * Matte Hardware Camera Edition Launch Hub:
+ * - Capture: Opens Live AE Matte Hardware camera with a fresh isolated session folder
+ * - Projects & Export: Opens per-session library & 60fps Export Studio
+ * - Remote Connect: Offline QR + 2-Way Tent Control
+ * - Recent Session dock for 1-tap export resume
  */
 @Composable
 fun LaunchHubScreen(
@@ -61,87 +77,107 @@ fun LaunchHubScreen(
 
     val card1Alpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(360, easing = easeOut),
+        animationSpec = tween(320, easing = easeOut),
         label = "c1a"
     )
     val card1Y by animateFloatAsState(
-        targetValue = if (entered) 0f else 28f,
-        animationSpec = tween(420, easing = easeOut),
+        targetValue = if (entered) 0f else 22f,
+        animationSpec = tween(380, easing = easeOut),
         label = "c1y"
     )
     val card2Alpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(360, delayMillis = 70, easing = easeOut),
+        animationSpec = tween(320, delayMillis = 60, easing = easeOut),
         label = "c2a"
     )
     val card2Y by animateFloatAsState(
-        targetValue = if (entered) 0f else 32f,
-        animationSpec = tween(440, delayMillis = 70, easing = easeOut),
+        targetValue = if (entered) 0f else 26f,
+        animationSpec = tween(400, delayMillis = 60, easing = easeOut),
         label = "c2y"
     )
 
     LaunchedEffect(Unit) { entered = true }
 
-    val freeGbText = String.format(Locale.US, "%.1f GB free", freeStorageMb / 1024f)
+    val freeGbText = String.format(Locale.US, "%.1f GB FREE", freeStorageMb / 1024f)
     val latest = sessions.firstOrNull()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF1E120E), Color(0xFF070709), Color(0xFF040405)),
-                    radius = 1100f
-                )
-            )
-            .padding(horizontal = 20.dp, vertical = 20.dp)
+            .background(HubChassis)
+            .displayCutoutPadding()
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
-                // Header
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // Matte Hardware Header
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 28.dp),
+                        .padding(top = 4.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(HubVermilion)
+                            )
+                            Text(
+                                text = "GrailLapse",
+                                color = HubTextPrimary,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.4).sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "GrailLapse",
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${sessions.size} projects • $freeGbText",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = Color(0xFF9CA3AF)
+                            text = "${sessions.size} PROJECTS  •  $freeGbText",
+                            style = TextStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.6.sp,
+                                color = HubTextMuted,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                     }
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.07f))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                            .background(HubWell)
+                            .border(1.dp, HubBorder, CircleShape)
                             .padding(horizontal = 12.dp, vertical = 7.dp)
                     ) {
                         Text(
-                            text = "v5.0",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFF4D1A)
+                            text = "v5.1",
+                            style = TextStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = HubTextPrimary,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                     }
                 }
 
-                // Option 1: CAPTURE
+                // Option 1: CAPTURE — Matte Hardware Camera Deck
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -149,86 +185,108 @@ fun LaunchHubScreen(
                             alpha = card1Alpha
                             translationY = card1Y
                         }
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0x47FF4D1A), Color(0xF2141012))
-                            )
-                        )
-                        .border(1.dp, Color(0x66FF4D1A), RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(HubWell)
+                        .border(1.dp, HubBorder, RoundedCornerShape(26.dp))
                         .bouncyClick(onClick = onOpenCapture)
-                        .padding(22.dp)
+                        .padding(20.dp)
                 ) {
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            // Signature flat matte vermilion stadium shutter icon
                             Box(
                                 modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0xFFFF4D1A)),
+                                    .width(66.dp)
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(HubVermilion),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(22.dp)
-                                        .border(2.5.dp, Color.White, CircleShape)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(HubChassis)
                                 )
                             }
+
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.50f))
-                                    .border(1.dp, Color(0x4D22C55E), CircleShape)
+                                    .background(HubChassis)
+                                    .border(1.dp, HubBorder, CircleShape)
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFF22C55E))
+                                        .background(HubEmerald)
                                 )
                                 Text(
                                     text = "LIVE AE",
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF22C55E)
+                                    letterSpacing = 0.6.sp,
+                                    color = HubTextPrimary
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(26.dp))
+
+                        Spacer(modifier = Modifier.height(22.dp))
+
                         Text(
                             text = "Capture",
-                            color = Color.White,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            color = HubTextPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "New isolated session folder • Dual EV ramp • Zero clutter",
-                            color = Color(0xFFD4D4D8),
-                            fontSize = 12.sp
+                            text = "Isolated session folder • Dual EV Holy Grail ramp • Matte hardware viewfinder",
+                            color = HubTextMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "OPEN CAMERA →",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFF4D1A)
-                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(HubActivePill)
+                                .border(1.dp, HubBorderActive, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "OPEN CAMERA",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp,
+                                color = HubTextPrimary
+                            )
+                            Text(
+                                text = "→",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = HubVermilion
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Option 2: PROJECTS & EXPORT
+                // Option 2: PROJECTS & EXPORT — Matte Hardware Studio Deck
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -236,91 +294,110 @@ fun LaunchHubScreen(
                             alpha = card2Alpha
                             translationY = card2Y
                         }
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0x3338BDF8), Color(0xF50E1118))
-                            )
-                        )
-                        .border(1.dp, Color(0x5538BDF8), RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(HubWell)
+                        .border(1.dp, HubBorder, RoundedCornerShape(26.dp))
                         .bouncyClick(onClick = onOpenProjects)
-                        .padding(22.dp)
+                        .padding(20.dp)
                 ) {
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color(0x3338BDF8))
-                                    .border(1.dp, Color(0x6638BDF8), RoundedCornerShape(16.dp)),
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(HubChassis)
+                                    .border(1.dp, HubBorder, RoundedCornerShape(14.dp)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "◫",
-                                    color = Color(0xFF7DD3FC),
-                                    fontSize = 22.sp,
+                                    color = HubTextPrimary,
+                                    fontSize = 19.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+
                             Box(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.50f))
-                                    .border(1.dp, Color(0x4D38BDF8), CircleShape)
+                                    .background(HubChassis)
+                                    .border(1.dp, HubBorder, CircleShape)
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
                                 Text(
                                     text = "${sessions.size} PROJECTS",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF7DD3FC)
+                                    style = TextStyle(
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.6.sp,
+                                        color = HubTextMuted,
+                                        fontFeatureSettings = "tnum"
+                                    )
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(26.dp))
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
                         Text(
                             text = "Projects & Export",
-                            color = Color.White,
-                            fontSize = 23.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            color = HubTextPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Separate shoot folders, 6-digit logs & 60fps video merge",
-                            color = Color(0xFFD4D4D8),
-                            fontSize = 12.sp
+                            text = "Per-shoot folders, 6-digit logs, deflicker, star trails & 60fps render",
+                            color = HubTextMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "BROWSE & EXPORT →",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF7DD3FC)
-                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(HubChassis)
+                                .border(1.dp, HubBorder, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "BROWSE & EXPORT",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp,
+                                color = HubTextPrimary
+                            )
+                            Text(
+                                text = "→",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = HubTextMuted
+                            )
+                        }
                     }
                 }
-            }
 
-            // Recent Session Quick Resume
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Option 3: REMOTE CONNECT (Offline QR + 2-Way Tent Control)
+                // Option 3: REMOTE CONNECT — Recessed Hardware Bar
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(if (remoteActive) Color(0x2422C55E) else Color.White.copy(alpha = 0.05f))
+                        .background(HubWell)
                         .border(
                             1.dp,
-                            if (remoteActive) Color(0x6622C55E) else Color.White.copy(alpha = 0.14f),
+                            if (remoteActive) HubEmerald.copy(alpha = 0.45f) else HubBorder,
                             RoundedCornerShape(22.dp)
                         )
                         .bouncyClick(onClick = onOpenRemote)
@@ -329,24 +406,41 @@ fun LaunchHubScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (remoteActive) HubEmerald else HubTextMuted.copy(alpha = 0.5f))
+                            )
+                            Text(
+                                text = if (remoteActive) "Remote Connect • LIVE" else "Remote Connect",
+                                color = HubTextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = if (remoteActive) "Remote Connect • ON" else "Remote Connect",
-                            color = Color.White,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Offline QR • Control Start/Stop & Settings",
+                            text = "Offline QR • Control Start/Stop & Exposure from Tent",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
-                            color = if (remoteActive) Color(0xFF4ADE80) else Color(0xFF9CA3AF)
+                            color = HubTextMuted
                         )
                     }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (remoteActive) Color(0x3322C55E) else Color(0x3338BDF8))
+                            .background(if (remoteActive) HubEmerald.copy(alpha = 0.16f) else HubActivePill)
+                            .border(
+                                1.dp,
+                                if (remoteActive) HubEmerald.copy(alpha = 0.5f) else HubBorderActive,
+                                CircleShape
+                            )
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -354,72 +448,93 @@ fun LaunchHubScreen(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (remoteActive) Color(0xFF4ADE80) else Color(0xFF38BDF8)
+                            color = if (remoteActive) HubEmerald else HubTextPrimary
                         )
                     }
                 }
+            }
 
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Recent Session Quick Resume Dock
             if (latest != null) {
-                Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                Column(modifier = Modifier.padding(bottom = 6.dp)) {
                     Text(
                         text = "RECENT SESSION",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF71717A),
-                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                        letterSpacing = 0.9.sp,
+                        color = HubTextMuted,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
                     )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(HubWell)
+                            .border(1.dp, HubBorder, RoundedCornerShape(22.dp))
                             .bouncyClick { onQuickExportRecent(latest) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = latest.name,
-                                color = Color.White,
-                                fontSize = 13.sp,
+                                color = HubTextPrimary,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${latest.frameCount} frames • ${String.format(Locale.US, "%.1fs", latest.frameCount / 60f)} @ 60fps",
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                color = Color(0xFFA1A1AA)
+                                text = "${latest.frameCount} FRAMES  •  ${String.format(Locale.US, "%.1fs", latest.frameCount / 60f)} @ 60FPS",
+                                style = TextStyle(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    color = HubTextMuted,
+                                    fontFeatureSettings = "tnum"
+                                )
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
                         Box(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color(0x33FF4D1A))
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(HubVermilion)
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = "Export",
-                                color = Color(0xFFFF4D1A),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                text = "EXPORT",
+                                fontFamily = FontFamily.Monospace,
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp
                             )
                         }
                     }
                 }
             } else {
-                Text(
-                    text = "Tip: Every capture creates its own clean folder with IMG_000001.jpg sequence.",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    color = Color(0xFF71717A),
-                    modifier = Modifier.padding(bottom = 10.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(HubWell)
+                        .border(1.dp, HubBorder, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                ) {
+                    Text(
+                        text = "Every capture creates an isolated folder with sequential IMG_000001.jpg frames.",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        color = HubTextMuted
+                    )
+                }
             }
         }
     }

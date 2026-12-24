@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -43,8 +42,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /**
- * Fast 900ms Pro Aperture-Iris Splash Screen:
- * - Rotating 4-blade aperture iris + sweeping celestial horizon arc
+ * Fast 900ms Matte Hardware Aperture-Iris Splash Screen:
+ * - Matte obsidian #0E0F11 chassis with crisp hairline aperture iris + flat matte vermilion core
  * - Smooth wordmark rise & fade-in
  * - Tap anywhere to skip immediately to Launch Hub
  */
@@ -55,33 +54,33 @@ fun SplashScreen(onFinished: () -> Unit) {
     val smoothOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
 
     val irisScale by animateFloatAsState(
-        targetValue = if (started) 1f else 0.65f,
-        animationSpec = tween(durationMillis = 620, easing = smoothOut),
+        targetValue = if (started) 1f else 0.72f,
+        animationSpec = tween(durationMillis = 580, easing = smoothOut),
         label = "irisScale"
     )
     val irisRotate by animateFloatAsState(
-        targetValue = if (started) 0f else -55f,
-        animationSpec = tween(durationMillis = 680, easing = smoothOut),
+        targetValue = if (started) 0f else -45f,
+        animationSpec = tween(durationMillis = 640, easing = smoothOut),
         label = "irisRotate"
     )
     val arcSweep by animateFloatAsState(
         targetValue = if (started) 180f else 0f,
-        animationSpec = tween(durationMillis = 700, easing = smoothOut),
+        animationSpec = tween(durationMillis = 660, easing = smoothOut),
         label = "arcSweep"
     )
     val wordAlpha by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = 520, delayMillis = 120, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 500, delayMillis = 110, easing = FastOutSlowInEasing),
         label = "wordAlpha"
     )
     val wordShift by animateFloatAsState(
-        targetValue = if (started) 0f else 22f,
-        animationSpec = tween(durationMillis = 520, delayMillis = 120, easing = smoothOut),
+        targetValue = if (started) 0f else 18f,
+        animationSpec = tween(durationMillis = 500, delayMillis = 110, easing = smoothOut),
         label = "wordShift"
     )
     val progress by animateFloatAsState(
         targetValue = if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = 860, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 840, easing = FastOutSlowInEasing),
         label = "bootProgress"
     )
 
@@ -94,12 +93,7 @@ fun SplashScreen(onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF24120D), Color(0xFF08080B), Color(0xFF030304)),
-                    radius = 900f
-                )
-            )
+            .background(Color(0xFF0E0F11))
             .clickable { onFinished() },
         contentAlignment = Alignment.Center
     ) {
@@ -110,7 +104,7 @@ fun SplashScreen(onFinished: () -> Unit) {
         ) {
             Box(
                 modifier = Modifier
-                    .size(124.dp)
+                    .size(118.dp)
                     .graphicsLayer {
                         scaleX = irisScale
                         scaleY = irisScale
@@ -122,107 +116,92 @@ fun SplashScreen(onFinished: () -> Unit) {
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val outerR = size.minDimension * 0.44f
 
-                    // Ambient glow halo
+                    // Matte recessed lens barrel well
                     drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0x38FF4D1A), Color.Transparent),
-                            center = c,
-                            radius = outerR * 1.35f
-                        ),
-                        radius = outerR * 1.35f,
+                        color = Color(0xFF17181B),
+                        radius = outerR,
                         center = c
                     )
-
-                    // Outer ring
                     drawCircle(
                         color = Color.White.copy(alpha = 0.14f),
                         radius = outerR,
                         center = c,
-                        style = Stroke(width = 3f)
+                        style = Stroke(width = 2.5f)
                     )
 
-                    // Sweeping celestial horizon arc
+                    // Precision flat matte vermilion horizon arc
                     val arcSize = outerR * 1.92f
                     drawArc(
-                        brush = Brush.linearGradient(
-                            colors = listOf(Color(0xFFFF7A1A), Color(0xFFFF4D1A), Color(0xFF38BDF8))
-                        ),
+                        color = Color(0xFFD62218),
                         startAngle = 180f,
                         sweepAngle = arcSweep,
                         useCenter = false,
                         topLeft = Offset(c.x - arcSize / 2f, c.y - arcSize / 2f),
                         size = Size(arcSize, arcSize),
-                        style = Stroke(width = 9f, cap = StrokeCap.Round)
+                        style = Stroke(width = 6.5f, cap = StrokeCap.Round)
                     )
 
-                    // 4 crisp aperture blades
+                    // 4 precision aperture blades
                     repeat(4) { idx ->
                         rotate(degrees = idx * 90f, pivot = c) {
                             drawLine(
-                                color = Color.White.copy(alpha = 0.52f),
-                                start = Offset(c.x, c.y - outerR * 0.68f),
-                                end = Offset(c.x + outerR * 0.48f, c.y - outerR * 0.24f),
-                                strokeWidth = 3.5f,
+                                color = Color.White.copy(alpha = 0.42f),
+                                start = Offset(c.x, c.y - outerR * 0.66f),
+                                end = Offset(c.x + outerR * 0.46f, c.y - outerR * 0.22f),
+                                strokeWidth = 3f,
                                 cap = StrokeCap.Round
                             )
                         }
                     }
 
-                    // Center shutter core
-                    drawCircle(color = Color(0xFFFF4D1A), radius = outerR * 0.22f, center = c)
-                    drawCircle(color = Color(0xFF08080B), radius = outerR * 0.09f, center = c)
-
-                    // Zenith star accent
-                    drawCircle(
-                        color = Color(0xFFF59E0B),
-                        radius = 6f,
-                        center = Offset(c.x, c.y - outerR * 0.80f)
-                    )
+                    // Flat matte vermilion shutter core + dark recess dot
+                    drawCircle(color = Color(0xFFD62218), radius = outerR * 0.24f, center = c)
+                    drawCircle(color = Color(0xFF0E0F11), radius = outerR * 0.09f, center = c)
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            Text(
-                text = "GRAILLAPSE",
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 26.sp,
-                letterSpacing = 6.sp,
-                color = Color.White,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.graphicsLayer {
                     alpha = wordAlpha
                     translationY = wordShift
                 }
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "HOLY GRAIL • 60 FPS • PRO",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                letterSpacing = 2.6.sp,
-                color = Color(0xFF9CA3AF),
-                modifier = Modifier.graphicsLayer { alpha = wordAlpha }
-            )
+            ) {
+                Text(
+                    text = "GrailLapse",
+                    color = Color(0xFFF5F5F7),
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.5).sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "MATTE HARDWARE TIMELAPSE ENGINE",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 1.6.sp,
+                    color = Color(0xFF838892)
+                )
+            }
 
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             Box(
                 modifier = Modifier
-                    .width(148.dp)
-                    .height(4.dp)
+                    .width(120.dp)
+                    .height(3.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color.White.copy(alpha = 0.12f))
+                    .background(Color(0xFF23252A))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progress)
-                        .height(4.dp)
+                        .height(3.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color(0xFFFF4D1A), Color(0xFFF59E0B), Color(0xFF38BDF8))
-                            )
-                        )
+                        .background(Color(0xFFD62218))
                 )
             }
         }
