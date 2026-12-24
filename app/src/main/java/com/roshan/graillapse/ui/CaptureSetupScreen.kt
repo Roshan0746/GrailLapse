@@ -4,17 +4,28 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.os.BatteryManager
+import android.os.Build
+import android.view.Surface
 import android.view.TextureView
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -204,9 +215,14 @@ fun CaptureSetupScreen(
     var testPreviewError by remember { mutableStateOf<String?>(null) }
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
 
-    LaunchedEffect(selectedLens?.cameraId, textureViewRef) {
+    LaunchedEffect(selectedLens?.cameraId, textureViewRef, isLandscape, configuration.orientation) {
         val tv = textureViewRef ?: return@LaunchedEffect
         val ps = selectedLens?.previewSize ?: return@LaunchedEffect
+        if (tv.width > 0 && tv.height > 0) {
+            applyTextureAspectTransform(tv, tv.width, tv.height, ps.width, ps.height)
+        }
+        // Second pass after layout settles during fast rotation transitions
+        delay(80L)
         if (tv.width > 0 && tv.height > 0) {
             applyTextureAspectTransform(tv, tv.width, tv.height, ps.width, ps.height)
         }
@@ -444,17 +460,21 @@ fun CaptureSetupScreen(
     val intervalometerPanel: @Composable (Modifier) -> Unit = { mod ->
         Column(
             modifier = mod
-                .heightIn(min = 192.dp)
+                .heightIn(max = if (isLandscape) 236.dp else 440.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .background(Color(0xD909090D))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .background(Color(0xE009090D))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    horizontal = 14.dp,
+                    vertical = if (isLandscape) 8.dp else 12.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp)
         ) {
             // Compact Summary Readout Row: INTERVAL | FRAMES | DURATION | PLAYBACK
             Row(
@@ -542,16 +562,21 @@ fun CaptureSetupScreen(
     val cameraPanel: @Composable (Modifier) -> Unit = { mod ->
         Column(
             modifier = mod
+                .heightIn(max = if (isLandscape) 236.dp else 440.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .background(Color(0xD909090D))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .background(Color(0xE009090D))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    horizontal = 12.dp,
+                    vertical = if (isLandscape) 8.dp else 12.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp)
         ) {
             // Single Ultra-Smooth 120fps Canvas DSLR Tick Ruler!
             when (activeCamTab) {
@@ -880,11 +905,13 @@ fun CaptureSetupScreen(
     val presetsSheet: @Composable (Modifier) -> Unit = { mod ->
         Column(
             modifier = mod
+                .heightIn(max = if (isLandscape) 236.dp else 460.dp)
                 .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xDA0A0A0E))
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .background(Color(0xE00A0A0E))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(if (isLandscape) 10.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1217,13 +1244,18 @@ fun CaptureSetupScreen(
             }
         }
 
-        // 3. TOP BAR (No-Squish Clean Layout)
+        // 3. TOP BAR (Anti-Break Zero-Overlap Layout — respects right shutter rail in Landscape)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(
+                    start = 12.dp,
+                    end = if (isLandscape) 98.dp else 12.dp,
+                    top = if (isLandscape) 8.dp else 10.dp,
+                    bottom = 6.dp
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1251,22 +1283,29 @@ fun CaptureSetupScreen(
                 dotColor = if (thermalWarn) Color(0xFFF59E0B) else if (afAutoMode) Color(0xFF38BDF8) else Color(0xFF22C55E),
                 text = topInfoText
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlassCircle(text = "⌂", onClick = onOpenHome)
                 GlassCircle(text = "◫", onClick = onOpenLibrary)
                 GlassCircle(
                     text = "▦",
                     active = gridMode != GridOverlayMode.OFF,
                     accent = accent,
+                    activeRotationDeg = 90f,
                     onClick = {
                         gridMode = if (gridMode == GridOverlayMode.OFF) GridOverlayMode.THIRDS else GridOverlayMode.OFF
                     }
                 )
-                GlassCircle(text = "☾", onClick = { stealthOpen = true })
+                GlassCircle(
+                    text = "☾",
+                    active = stealthOpen,
+                    accent = accent,
+                    activeRotationDeg = -22f,
+                    onClick = { stealthOpen = true }
+                )
             }
         }
 
-        // 3a. Horizontal / Portrait orientation toggle pill (top-left below top bar so top bar stays un-squished)
+        // 3a. Horizontal / Portrait orientation toggle pill (always clear of top bar & right rail)
         GlassPill(
             text = if (isLandscape) "⟳ PORT" else "⟳ LAND",
             active = isLandscape,
@@ -1276,16 +1315,19 @@ fun CaptureSetupScreen(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
-                .padding(top = 56.dp, start = 12.dp),
+                .padding(top = if (isLandscape) 48.dp else 56.dp, start = 12.dp),
             onClick = toggleOrientation
         )
 
-        // 3b. Compact HISTO + ZEBRA Toggle Row & Live Pro Histogram Card
+        // 3b. Compact HISTO + ZEBRA + PEAK Toggle Row & Live Pro Histogram Card (safe-padded left of right rail in Landscape)
         Column(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 56.dp, end = 12.dp),
+                .padding(
+                    top = if (isLandscape) 48.dp else 56.dp,
+                    end = if (isLandscape) 98.dp else 12.dp
+                ),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1430,20 +1472,24 @@ fun CaptureSetupScreen(
                     )
                 }
 
-                // Expandable Intervalometer Panel
+                // Expandable Intervalometer Panel (120Hz Spring Bounce!)
                 AnimatedVisibility(
                     visible = deckMode == BottomDeckMode.INTERVAL,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 }
+                    enter = fadeIn(tween(130)) +
+                        scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
+                        slideInVertically(animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { it / 3 },
+                    exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f) + slideOutVertically { it / 4 }
                 ) {
                     intervalometerPanel(Modifier.fillMaxWidth())
                 }
 
-                // Expandable Camera Settings Panel (SmoothTickRuler + DSLR Focus Ring!)
+                // Expandable Camera Settings Panel (120Hz Spring Bounce!)
                 AnimatedVisibility(
                     visible = deckMode == BottomDeckMode.CAMERA,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 }
+                    enter = fadeIn(tween(130)) +
+                        scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
+                        slideInVertically(animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { it / 3 },
+                    exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f) + slideOutVertically { it / 4 }
                 ) {
                     cameraPanel(Modifier.fillMaxWidth())
                 }
@@ -1491,15 +1537,18 @@ fun CaptureSetupScreen(
                 }
             }
         } else {
-            // ---------- LANDSCAPE LAYOUT (Zero overlap, right symmetric shutter rail!) ----------
+            // ---------- LANDSCAPE LAYOUT (Zero-overlap right shutter rail + anti-clip scrollable panels!) ----------
             AnimatedVisibility(
                 visible = deckMode == BottomDeckMode.INTERVAL,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp, start = 24.dp, end = 104.dp)
-                    .width(420.dp),
-                enter = fadeIn(),
-                exit = fadeOut()
+                    .navigationBarsPadding()
+                    .padding(bottom = 10.dp, start = 14.dp, end = 98.dp)
+                    .widthIn(max = 430.dp),
+                enter = fadeIn(tween(130)) +
+                    scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
+                    slideInVertically(animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { it / 3 },
+                exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f)
             ) {
                 intervalometerPanel(Modifier.fillMaxWidth())
             }
@@ -1508,10 +1557,13 @@ fun CaptureSetupScreen(
                 visible = deckMode == BottomDeckMode.CAMERA,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 16.dp, start = 24.dp, end = 104.dp)
-                    .width(460.dp),
-                enter = fadeIn(),
-                exit = fadeOut()
+                    .navigationBarsPadding()
+                    .padding(bottom = 10.dp, start = 14.dp, end = 98.dp)
+                    .widthIn(max = 460.dp),
+                enter = fadeIn(tween(130)) +
+                    scaleIn(initialScale = 0.93f, animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f)) +
+                    slideInVertically(animationSpec = spring(dampingRatio = 0.66f, stiffness = 460f)) { it / 3 },
+                exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.95f)
             ) {
                 cameraPanel(Modifier.fillMaxWidth())
             }
@@ -1520,12 +1572,14 @@ fun CaptureSetupScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 16.dp, bottom = 18.dp)
+                        .navigationBarsPadding()
+                        .padding(start = 12.dp, bottom = 12.dp)
                 ) {
                     GlassPill(
                         text = "◉ Test Preview",
                         active = dirtySettings,
                         accent = accent,
+                        heightDp = 30,
                         onClick = triggerTestPreview
                     )
                 }
@@ -1535,9 +1589,11 @@ fun CaptureSetupScreen(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .padding(end = 16.dp, top = 56.dp, bottom = 18.dp)
-                    .width(78.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(end = 12.dp, top = 12.dp, bottom = 12.dp)
+                    .width(76.dp),
+                verticalArrangement = Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 GlassCircle(
@@ -1545,6 +1601,7 @@ fun CaptureSetupScreen(
                     active = deckMode == BottomDeckMode.INTERVAL,
                     accent = accent,
                     sizeDp = 42,
+                    activeRotationDeg = -18f,
                     onClick = {
                         presetsOpen = false
                         deckMode = if (deckMode == BottomDeckMode.INTERVAL) BottomDeckMode.NONE else BottomDeckMode.INTERVAL
@@ -1564,6 +1621,7 @@ fun CaptureSetupScreen(
                     active = deckMode == BottomDeckMode.CAMERA,
                     accent = accent,
                     sizeDp = 42,
+                    activeRotationDeg = 60f,
                     onClick = {
                         presetsOpen = false
                         deckMode = if (deckMode == BottomDeckMode.CAMERA) BottomDeckMode.NONE else BottomDeckMode.CAMERA
@@ -1572,16 +1630,21 @@ fun CaptureSetupScreen(
             }
         }
 
-        // 5. PRESETS SHEET
+        // 5. PRESETS SHEET (120Hz Spring Bounce!)
         AnimatedVisibility(
             visible = presetsOpen,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 56.dp, start = 14.dp, end = 14.dp)
-                .width(if (isLandscape) 420.dp else 360.dp),
-            enter = fadeIn(),
-            exit = fadeOut()
+                .padding(
+                    top = if (isLandscape) 48.dp else 56.dp,
+                    start = 14.dp,
+                    end = if (isLandscape) 98.dp else 14.dp
+                )
+                .widthIn(max = if (isLandscape) 420.dp else 360.dp),
+            enter = fadeIn(tween(130)) +
+                scaleIn(initialScale = 0.92f, animationSpec = spring(dampingRatio = 0.60f, stiffness = 500f)),
+            exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.94f)
         ) {
             presetsSheet(Modifier.fillMaxWidth())
         }
@@ -1930,6 +1993,16 @@ private fun GlassPill(
     tabularNums: Boolean = false,
     onClick: () -> Unit
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = bgOverride ?: if (active) accent else Color(0x8F0C0C10),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "pillBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (active) accent else Color.White.copy(alpha = 0.18f),
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "pillBorder"
+    )
     val sizedModifier = if (fixedWidthDp != null) {
         modifier.width(fixedWidthDp.dp)
     } else {
@@ -1939,13 +2012,9 @@ private fun GlassPill(
         modifier = sizedModifier
             .height(heightDp.dp)
             .clip(RoundedCornerShape(999.dp))
-            .background(bgOverride ?: if (active) accent else Color(0x8A0C0C10))
-            .border(
-                1.dp,
-                if (active) accent else Color.White.copy(alpha = 0.16f),
-                RoundedCornerShape(999.dp)
-            )
-            .bouncyClick(onClick = onClick)
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(999.dp))
+            .bouncyClick(pressedScale = 0.90f, onClick = onClick)
             .padding(horizontal = if (fixedWidthDp != null) 6.dp else 12.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1968,18 +2037,49 @@ private fun GlassCircle(
     active: Boolean = false,
     accent: Color = Color(0xFFFF4D1A),
     sizeDp: Int = 32,
+    activeRotationDeg: Float = 0f,
     onClick: () -> Unit
 ) {
+    val bgColor by animateColorAsState(
+        targetValue = if (active) accent else Color(0x8F0C0C10),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+        label = "circleBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (active) accent else Color.White.copy(alpha = 0.18f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+        label = "circleBorder"
+    )
+    val iconRotation by animateFloatAsState(
+        targetValue = if (active) activeRotationDeg else 0f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 420f),
+        label = "circleIconRot"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (active) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = 0.44f, stiffness = 460f),
+        label = "circleIconScale"
+    )
     Box(
         modifier = Modifier
             .size(sizeDp.dp)
             .clip(CircleShape)
-            .background(if (active) accent else Color(0x8A0C0C10))
-            .border(1.dp, if (active) accent else Color.White.copy(alpha = 0.16f), CircleShape)
-            .bouncyClick(onClick = onClick),
+            .background(bgColor)
+            .border(1.dp, borderColor, CircleShape)
+            .bouncyClick(pressedScale = 0.86f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(text = text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.graphicsLayer {
+                rotationZ = iconRotation
+                scaleX = iconScale
+                scaleY = iconScale
+            }
+        )
     }
 }
 
@@ -2009,19 +2109,43 @@ private fun StatusStrip(dotColor: Color, text: String) {
 
 @Composable
 private fun ShutterButton(ringColor: Color, coreColor: Color, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val ringScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.50f, stiffness = 540f),
+        label = "shutterRingScale"
+    )
+    val coreScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.78f else 1f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = 520f),
+        label = "shutterCoreScale"
+    )
     Box(
         modifier = Modifier
             .size(66.dp)
+            .graphicsLayer {
+                scaleX = ringScale
+                scaleY = ringScale
+            }
             .clip(CircleShape)
             .border(3.dp, ringColor, CircleShape)
             .background(Color(0x33000000))
-            .bouncyClick(pressedScale = 0.88f, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
             .padding(5.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = coreScale
+                    scaleY = coreScale
+                }
                 .clip(CircleShape)
                 .background(coreColor)
         )
@@ -2036,21 +2160,46 @@ private fun applyTextureAspectTransform(
     previewH: Int
 ) {
     if (viewW <= 0 || viewH <= 0 || previewW <= 0 || previewH <= 0) return
-    val isPortraitView = viewH >= viewW
-    val bufW = if (isPortraitView) minOf(previewW, previewH).toFloat() else maxOf(previewW, previewH).toFloat()
-    val bufH = if (isPortraitView) maxOf(previewW, previewH).toFloat() else minOf(previewW, previewH).toFloat()
-    val ratioView = viewW.toFloat() / viewH.toFloat()
-    val ratioBuf = bufW / bufH
-    val sx: Float
-    val sy: Float
-    if (ratioBuf > ratioView) {
-        sx = ratioBuf / ratioView
-        sy = 1f
-    } else {
-        sx = 1f
-        sy = ratioView / ratioBuf
-    }
+    val displayRotation = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            tv.display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            (tv.context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)
+                ?.defaultDisplay?.rotation ?: Surface.ROTATION_0
+        }
+    }.getOrDefault(Surface.ROTATION_0)
+
     val matrix = Matrix()
-    matrix.setScale(sx, sy, viewW / 2f, viewH / 2f)
+    val viewRect = RectF(0f, 0f, viewW.toFloat(), viewH.toFloat())
+    val centerX = viewRect.centerX()
+    val centerY = viewRect.centerY()
+    val longSide = maxOf(previewW, previewH).toFloat()
+    val shortSide = minOf(previewW, previewH).toFloat()
+
+    if (displayRotation == Surface.ROTATION_90 || displayRotation == Surface.ROTATION_270) {
+        // Camera2 TextureView buffer is portrait-aligned by default; in landscape we must
+        // undo the stretch, center-crop scale to fill, and rotate upright (-90 / +90 deg).
+        val bufferRect = RectF(0f, 0f, shortSide, longSide)
+        bufferRect.offset(centerX - bufferRect.centerX(), centerY - bufferRect.centerY())
+        matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
+        val scale = maxOf(
+            viewH.toFloat() / shortSide,
+            viewW.toFloat() / longSide
+        )
+        matrix.postScale(scale, scale, centerX, centerY)
+        val rotDeg = if (displayRotation == Surface.ROTATION_90) 270f else 90f
+        matrix.postRotate(rotDeg, centerX, centerY)
+    } else {
+        // Portrait (ROTATION_0 or ROTATION_180): true center-crop without stretch
+        val ratioView = viewW.toFloat() / viewH.toFloat()
+        val ratioBuf = shortSide / longSide
+        val sx = if (ratioBuf > ratioView) ratioBuf / ratioView else 1f
+        val sy = if (ratioBuf > ratioView) 1f else ratioView / ratioBuf
+        matrix.setScale(sx, sy, centerX, centerY)
+        if (displayRotation == Surface.ROTATION_180) {
+            matrix.postRotate(180f, centerX, centerY)
+        }
+    }
     tv.setTransform(matrix)
 }
