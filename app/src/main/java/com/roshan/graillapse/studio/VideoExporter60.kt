@@ -52,11 +52,11 @@ object VideoExporter60 {
             Thread(r, "GrailGL-Export").apply { isDaemon = true }
         }.asCoroutineDispatcher()
         return try {
-            withContext(glDispatcher) {
+            val primary = withContext(glDispatcher) {
         val allFrames = store.listFrames(sessionId)
-        val spikeSet = if (settings.skipSpikeFrames) store.readSpikeFrameIndices(sessionId) else emptySet()
-        val filteredFrames = if (spikeSet.isNotEmpty()) {
-            allFrames.filterIndexed { idx, _ -> (idx + 1) !in spikeSet }
+        val spikeNames = if (settings.skipSpikeFrames) store.readSpikeFrameNames(sessionId) else emptySet()
+        val filteredFrames = if (spikeNames.isNotEmpty()) {
+            allFrames.filter { it.name !in spikeNames }
         } else {
             allFrames
         }
@@ -329,6 +329,19 @@ object VideoExporter60 {
             runCatching { muxer?.release() }
         }
             }
+            if (primary.completed || primary.cancelled ||
+                (settings.codec == com.roshan.graillapse.engine.ExportCodec.H264 &&
+                    settings.resolution == com.roshan.graillapse.engine.ExportResolution.FHD_1080P)
+            ) {
+                primary
+            } else {
+                val fallback = settings.copy(
+                    codec = com.roshan.graillapse.engine.ExportCodec.H264,
+                    resolution = com.roshan.graillapse.engine.ExportResolution.FHD_1080P
+                )
+                onProgress(ExportProgress(running = true, statusText = "Retrying with compatible H.264 1080p…"))
+                exportSession(context, store, sessionId, fallback, onProgress)
+            }
         } finally {
             runCatching { glDispatcher.close() }
         }
@@ -409,9 +422,9 @@ object VideoExporter60 {
                 }
             }
         }
-        val evenW = (rawW / 2) * 2
-        val evenH = (rawH / 2) * 2
-        return evenW.coerceAtLeast(16) to evenH.coerceAtLeast(16)
+        val alignedW = (rawW / 16) * 16
+        val alignedH = (rawH / 16) * 16
+        return alignedW.coerceAtLeast(16) to alignedH.coerceAtLeast(16)
     }
 
     private fun publishToGallery(

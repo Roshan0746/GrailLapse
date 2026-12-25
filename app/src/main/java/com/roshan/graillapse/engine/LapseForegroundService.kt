@@ -189,5 +189,12 @@ class LapseForegroundService : Service() {
             if (level < 0 || scale <= 0) return 100
             return ((level * 100f) / scale).toInt().coerceIn(0, 100)
         }
+
+        fun isCharging(context: Context): Boolean {
+            val status = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                ?: return false
+            val st = status.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            return st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
+        }
     }
 }

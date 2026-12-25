@@ -42,25 +42,36 @@ class SessionStore(private val context: Context) {
     fun fgLogFile(sessionId: String): File = File(sessionDir(sessionId), "fg_log.csv")
     fun spikeLogFile(sessionId: String): File = File(sessionDir(sessionId), "spikes.txt")
 
-    fun appendSpikeFrame(sessionId: String, frameIndex: Int, reason: String) {
+    fun appendSpikeFrame(sessionId: String, frameIndex: Int, reason: String, fileName: String = "") {
         val f = spikeLogFile(sessionId)
         runCatching {
             f.parentFile?.mkdirs()
+            val name = if (fileName.isNotBlank()) fileName else String.format(Locale.US, "IMG_%06d.jpg", frameIndex)
             BufferedWriter(FileWriter(f, true)).use { bw ->
-                bw.write("$frameIndex,$reason
-")
+                bw.write("$name,$reason\n")
             }
         }
     }
 
-    fun readSpikeFrameIndices(sessionId: String): Set<Int> {
+    fun readSpikeFrameNames(sessionId: String): Set<String> {
         val f = spikeLogFile(sessionId)
         if (!f.exists()) return emptySet()
         return runCatching {
-            f.readLines()
-                .mapNotNull { line -> line.substringBefore(',').trim().toIntOrNull() }
-                .toSet()
+            f.readLines().mapNotNull { line ->
+                val tok = line.substringBefore(',').trim()
+                when {
+                    tok.endsWith(".jpg", ignoreCase = true) || tok.endsWith(".jpeg", ignoreCase = true) -> tok
+                    tok.toIntOrNull() != null -> String.format(Locale.US, "IMG_%06d.jpg", tok.toInt())
+                    else -> null
+                }
+            }.toSet()
         }.getOrDefault(emptySet())
+    }
+
+    fun readSpikeFrameIndices(sessionId: String): Set<Int> {
+        return readSpikeFrameNames(sessionId)
+            .mapNotNull { name -> Regex("\\d+").find(name)?.value?.toIntOrNull() }
+            .toSet()
     }
 
     fun createOrOpenSession(config: SessionConfig): File {
@@ -366,23 +377,41 @@ class SessionStore(private val context: Context) {
         val dirs = rootDir.listFiles { f -> f.isDirectory } ?: return emptyList()
         return dirs.mapNotNull { dir ->
             val manifest = File(dir, "session.json")
-            if (!manifest.exists()) return@mapNotNull null
-            runCatching {
-                val j = JSONObject(manifest.readText())
-                val frames = listFrames(dir.name)
+            val frames = listFrames(dir.name)
+            val parsed = if (manifest.exists()) {
+                runCatching {
+                    val j = JSONObject(manifest.readText())
+                    SessionSummary(
+                        sessionId = dir.name,
+                        name = j.optString("session_name", dir.name),
+                        presetId = runCatching {
+                            LapsePresetId.valueOf(j.optString("preset_id", LapsePresetId.SUNSET.name))
+                        }.getOrDefault(LapsePresetId.SUNSET),
+                        frameCount = frames.size,
+                        targetShots = j.optInt("target_shots", 0),
+                        intervalMs = j.optLong("interval_ms", 4000L),
+                        createdAtMs = j.optLong("created_at_ms", dir.lastModified()),
+                        folderPath = dir.absolutePath,
+                        thumbnailPath = frames.lastOrNull()?.absolutePath ?: frames.firstOrNull()?.absolutePath,
+                        completed = j.optBoolean("completed", false)
+                    )
+                }.getOrNull()
+            } else null
+            // Self-healing recovery: if session.json is missing/corrupt but valid JPEGs exist, rebuild summary!
+            parsed ?: if (frames.isNotEmpty()) {
                 SessionSummary(
                     sessionId = dir.name,
-                    name = j.optString("session_name", dir.name),
-                    presetId = LapsePresetId.valueOf(j.optString("preset_id", LapsePresetId.SUNSET.name)),
+                    name = "${dir.name} (RECOVERED)",
+                    presetId = LapsePresetId.SUNSET,
                     frameCount = frames.size,
-                    targetShots = j.optInt("target_shots", 0),
-                    intervalMs = j.optLong("interval_ms", 4000L),
-                    createdAtMs = j.optLong("created_at_ms", dir.lastModified()),
+                    targetShots = frames.size,
+                    intervalMs = 4000L,
+                    createdAtMs = dir.lastModified(),
                     folderPath = dir.absolutePath,
                     thumbnailPath = frames.lastOrNull()?.absolutePath ?: frames.firstOrNull()?.absolutePath,
-                    completed = j.optBoolean("completed", false)
+                    completed = false
                 )
-            }.getOrNull()
+            } else null
         }.sortedByDescending { it.createdAtMs }
     }
 

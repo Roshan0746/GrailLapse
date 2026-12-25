@@ -7,6 +7,11 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.WindowManager
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,11 +59,14 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * OLED Burn-In Safe Drifting Stealth Mode (v5.5.0 — True 0-nit #000000 Black):
- * - Idle state: pure #000000 OLED black with a single ultra-dim telemetry strip
- *   (`412/1500 • 4.0s • 82%`) that shifts discreetly across a 9-point safe grid
- *   every 60 seconds (zero continuous GPU animation drain, zero OLED burn-in!).
- * - Single-tap: expands full dim telemetry on pure black OLED (auto-collapses in 25s).
+ * OLED Burn-In Safe Colorful Stealth HUD (v6.0.0 — Pure #000000 Black + Color-Coded Readouts):
+ * - Distinct high-contrast accent colors so your eye lands immediately on each metric in the dark:
+ *     • Vermilion (#FF453A): Active REC dot & progress
+ *     • Emerald   (#34D399): Battery & continuous charging bolt animation
+ *     • Sky Blue  (#38BDF8): Shutter, Interval & Next-Shot countdown
+ *     • Amber     (#FBBF24): ISO & EV Shift
+ *     • Violet    (#A78BFA): Luminance (LUMA) & clock
+ * - Single-tap: expands full colorful telemetry (auto-collapses in 25s).
  * - Double-tap OR Long-press anywhere: wakes full camera HUD immediately.
  */
 @Composable
@@ -75,6 +84,7 @@ fun OledStealthOverlay(
     nextShotText: String = "--",
     nextShotFraction: Float = 0f,
     batteryText: String = "--",
+    isCharging: Boolean = false,
     storageText: String = "--",
     lateCountText: String = "0",
     progressFraction: Float? = null,
@@ -90,11 +100,18 @@ fun OledStealthOverlay(
     var ambientLux by remember { mutableFloatStateOf(5f) }
 
     val isDaylight = ambientLux >= 20f
-    val idleBrightness = if (isDaylight) 0.05f else 0.01f
-    val expandedBrightness = if (isDaylight) 0.42f else 0.22f
+    val idleBrightness = if (isDaylight) 0.06f else 0.015f
+    val expandedBrightness = if (isDaylight) 0.44f else 0.24f
     val targetBrightness = if (expanded) expandedBrightness else idleBrightness
 
-    // Auto-collapse timer (25s) back to 0-nit drifting strip
+    val chargeInf = rememberInfiniteTransition(label = "oledCharge")
+    val chargeAlpha by chargeInf.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        label = "oledChargeAlpha"
+    )
+
     LaunchedEffect(expandSeq, expanded) {
         if (!expanded) {
             collapseRemainingSec = 0
@@ -108,7 +125,6 @@ fun OledStealthOverlay(
         collapseRemainingSec = 0
     }
 
-    // Ambient light sensor ONLY (zero proximity sensor)
     DisposableEffect(context) {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor = sm.getDefaultSensor(Sensor.TYPE_LIGHT)
@@ -157,7 +173,6 @@ fun OledStealthOverlay(
         }
     }
 
-    // Discrete 60-second OLED burn-in safe grid shift (zero per-frame GPU wake!)
     val driftPositions = remember {
         listOf(
             IntOffset(0, -180),
@@ -180,7 +195,6 @@ fun OledStealthOverlay(
     }
     val currentDrift = driftPositions[driftIndex]
 
-    // Live 1s clocks (only updates full clock when expanded to minimize idle recompositions)
     var clockShort by remember { mutableStateOf("") }
     var clockFull by remember { mutableStateOf("") }
     LaunchedEffect(expanded) {
@@ -194,9 +208,13 @@ fun OledStealthOverlay(
         }
     }
 
-    val dimAccent = accentColor.copy(alpha = if (expanded) 0.90f else 0.48f)
-    val softAccent = accentColor.copy(alpha = if (expanded) 0.68f else 0.34f)
-    val mutedText = if (expanded) Color(0xFF9A9AA0) else Color(0xFF4A4A50)
+    val aScale = if (expanded) 0.96f else 0.62f
+    val cRec = accentColor.copy(alpha = aScale)
+    val cBat = Color(0xFF34D399).copy(alpha = if (isCharging) chargeAlpha else aScale)
+    val cSky = Color(0xFF38BDF8).copy(alpha = aScale)
+    val cAmber = Color(0xFFFBBF24).copy(alpha = aScale)
+    val cViolet = Color(0xFFA78BFA).copy(alpha = aScale)
+    val cMuted = if (expanded) Color(0xFF9CA3AF) else Color(0xFF6B7280)
     val modeLabel = if (isDaylight) "DAY" else "NIGHT"
 
     Box(
@@ -220,29 +238,44 @@ fun OledStealthOverlay(
         contentAlignment = Alignment.Center
     ) {
         if (!expanded) {
-            // STATE 1: Pure 0-nit #000000 OLED burn-in safe drifting strip (shifts every 60s)
+            // STATE 1: Pure #000000 drifting color-coded strip
             Column(
                 modifier = Modifier.offset { currentDrift },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(4.dp)
+                            .size(5.dp)
                             .clip(CircleShape)
-                            .background(dimAccent)
+                            .background(cRec)
                     )
                     Text(
-                        text = "$compactShotsText  •  $intervalText  •  $batteryText",
+                        text = compactShotsText,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF5F5F7).copy(alpha = 0.72f),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "• $intervalText",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.4.sp,
-                        color = dimAccent,
+                        color = cSky,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = if (isCharging) "• ⚡$batteryText" else "• $batteryText",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = cBat,
+                        modifier = Modifier.alpha(if (isCharging) chargeAlpha else 1f),
                         maxLines = 1
                     )
                 }
@@ -251,30 +284,30 @@ fun OledStealthOverlay(
                         text = "$clockShort  $finishClockShort",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 8.5.sp,
-                        color = softAccent,
+                        color = cViolet,
                         maxLines = 1
                     )
                 }
                 if (progressFraction != null) {
                     Box(
                         modifier = Modifier
-                            .width(126.dp)
-                            .height(1.5.dp)
+                            .width(136.dp)
+                            .height(2.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
+                            .background(Color.White.copy(alpha = 0.08f))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(progressFraction.coerceIn(0.02f, 1f))
-                                .height(1.5.dp)
+                                .height(2.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(dimAccent)
+                                .background(cRec)
                         )
                     }
                 }
             }
         } else {
-            // STATE 2: FULL-SCREEN dim telemetry HUD (25s auto-collapse to drifting strip)
+            // STATE 2: FULL-SCREEN colorful telemetry HUD
             val safeLuma = if (lumaText == "0" || lumaText.isBlank()) "--" else lumaText
             Column(
                 modifier = Modifier
@@ -296,7 +329,7 @@ fun OledStealthOverlay(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
-                                .background(dimAccent)
+                                .background(cRec)
                         )
                         Text(
                             text = "OLED SAFE • $modeLabel",
@@ -304,7 +337,7 @@ fun OledStealthOverlay(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
-                            color = softAccent
+                            color = cSky
                         )
                     }
                     Text(
@@ -312,7 +345,7 @@ fun OledStealthOverlay(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = dimAccent
+                        color = cAmber
                     )
                 }
 
@@ -327,13 +360,13 @@ fun OledStealthOverlay(
                         fontSize = 34.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp,
-                        color = dimAccent
+                        color = cViolet
                     )
                     Text(
                         text = "ELAPSED $elapsedText",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 13.sp,
-                        color = mutedText
+                        color = cMuted
                     )
 
                     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
@@ -348,14 +381,14 @@ fun OledStealthOverlay(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
-                            color = dimAccent
+                            color = Color(0xFFF5F5F7)
                         )
                         Text(
                             text = evText,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = softAccent
+                            color = cAmber
                         )
                     }
 
@@ -372,7 +405,7 @@ fun OledStealthOverlay(
                                     .fillMaxWidth(progressFraction.coerceIn(0.02f, 1f))
                                     .height(4.dp)
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(dimAccent)
+                                    .background(cRec)
                             )
                         }
                     }
@@ -382,7 +415,7 @@ fun OledStealthOverlay(
                             text = secondaryText,
                             fontFamily = FontFamily.Monospace,
                             fontSize = 13.sp,
-                            color = mutedText
+                            color = cMuted
                         )
                     }
 
@@ -392,9 +425,9 @@ fun OledStealthOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "S $shutterText", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE4E4E7))
-                        Text(text = "ISO $isoText", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE4E4E7))
-                        Text(text = "LUMA $safeLuma", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE4E4E7))
+                        Text(text = "S $shutterText", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cSky)
+                        Text(text = "ISO $isoText", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cAmber)
+                        Text(text = "LUMA $safeLuma", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cViolet)
                     }
 
                     Column(
@@ -405,8 +438,8 @@ fun OledStealthOverlay(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = "INT $intervalText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = mutedText)
-                            Text(text = "NEXT $nextShotText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = softAccent)
+                            Text(text = "INT $intervalText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = cMuted)
+                            Text(text = "NEXT $nextShotText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cSky)
                         }
                         Box(
                             modifier = Modifier
@@ -420,7 +453,7 @@ fun OledStealthOverlay(
                                     .fillMaxWidth(nextShotFraction.coerceIn(0f, 1f))
                                     .height(3.dp)
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(softAccent)
+                                    .background(cSky)
                             )
                         }
                     }
@@ -429,9 +462,21 @@ fun OledStealthOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "BAT $batteryText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = mutedText)
-                        Text(text = "FREE $storageText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = mutedText)
-                        Text(text = "LATE $lateCountText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = mutedText)
+                        Text(
+                            text = if (isCharging) "⚡ BAT $batteryText" else "BAT $batteryText",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = cBat,
+                            modifier = Modifier.alpha(if (isCharging) chargeAlpha else 1f)
+                        )
+                        Text(text = "FREE $storageText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = cSky)
+                        Text(
+                            text = "LATE $lateCountText",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            color = if (lateCountText != "0") cAmber else cMuted
+                        )
                     }
                 }
 
@@ -439,7 +484,7 @@ fun OledStealthOverlay(
                     text = "Tap minimize • Double-tap or Hold to wake",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
-                    color = Color(0xFF5A5A62)
+                    color = Color(0xFF6B7280)
                 )
             }
         }

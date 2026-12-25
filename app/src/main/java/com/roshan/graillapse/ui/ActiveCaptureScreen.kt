@@ -31,6 +31,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -90,6 +96,20 @@ fun ActiveCaptureScreen(
 ) {
     var oledDimmed by remember { mutableStateOf(false) }
     var showLiveView by remember { mutableStateOf(false) }
+    var stopArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(stopArmed) {
+        if (stopArmed) {
+            kotlinx.coroutines.delay(3_000L)
+            stopArmed = false
+        }
+    }
+    val chargeInf = rememberInfiniteTransition(label = "capCharge")
+    val chargePulse by chargeInf.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
+        label = "capChargeAlpha"
+    )
     val latestBmp by produceState<ImageBitmap?>(initialValue = null, key1 = state.latestFramePath, key2 = showLiveView) {
         value = if (showLiveView && state.latestFramePath.isNotEmpty()) {
             withContext(Dispatchers.IO) {
@@ -182,21 +202,43 @@ fun ActiveCaptureScreen(
                         )
                     }
 
-                    Box(
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(CapWell)
-                            .border(1.dp, CapBorder, RoundedCornerShape(999.dp))
-                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                            .background(if (state.isCharging) CapEmerald.copy(alpha = 0.14f) else CapWell)
+                            .border(
+                                1.dp,
+                                when {
+                                    state.chargerDropped -> CapAmber
+                                    state.isCharging -> CapEmerald.copy(alpha = chargePulse)
+                                    else -> CapBorder
+                                },
+                                RoundedCornerShape(999.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        if (state.isCharging) {
+                            Text(
+                                text = "⚡",
+                                fontSize = 10.sp,
+                                color = CapEmerald.copy(alpha = chargePulse)
+                            )
+                        }
                         val lowResource = state.batteryPercent <= 15 || state.freeStorageMb < 500L
                         Text(
-                            text = "BAT ${state.batteryPercent}%",
+                            text = if (state.chargerDropped) "⚠ ${state.batteryPercent}%" else "BAT ${state.batteryPercent}%",
                             style = TextStyle(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (lowResource) CapVermilion else CapTextMuted,
+                                color = when {
+                                    state.chargerDropped -> CapAmber
+                                    state.isCharging -> CapEmerald
+                                    lowResource -> CapVermilion
+                                    else -> CapTextMuted
+                                },
                                 fontFeatureSettings = "tnum"
                             )
                         )
@@ -583,25 +625,32 @@ fun ActiveCaptureScreen(
                             .weight(1.15f)
                             .height(54.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(CapVermilion)
-                            .bouncyClick(onClick = onStop),
+                            .background(if (stopArmed) CapAmber else CapVermilion)
+                            .bouncyClick {
+                                if (stopArmed) {
+                                    stopArmed = false
+                                    onStop()
+                                } else {
+                                    stopArmed = true
+                                }
+                            },
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.Stop,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = if (stopArmed) Color(0xFF0E0F11) else Color.White,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "STOP & SAVE",
+                            text = if (stopArmed) "TAP TO CONFIRM" else "STOP & SAVE",
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            letterSpacing = 0.7.sp,
-                            color = Color.White
+                            fontSize = 11.5.sp,
+                            letterSpacing = 0.6.sp,
+                            color = if (stopArmed) Color(0xFF0E0F11) else Color.White
                         )
                     }
                 }
@@ -648,6 +697,7 @@ fun ActiveCaptureScreen(
                 nextShotText = String.format(Locale.US, "%.1fs", state.nextShotInMs.coerceAtLeast(0L) / 1000f),
                 nextShotFraction = nextFrac,
                 batteryText = "${state.batteryPercent}%",
+                isCharging = state.isCharging,
                 storageText = storageLabel,
                 lateCountText = state.lateCount.toString(),
                 progressFraction = prog,

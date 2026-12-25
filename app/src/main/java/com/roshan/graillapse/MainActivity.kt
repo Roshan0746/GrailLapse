@@ -337,13 +337,7 @@ private fun GrailLapseRoot(
             is ScreenRoute.Library -> route = ScreenRoute.Hub
             is ScreenRoute.SkyTimeline -> route = ScreenRoute.Hub
             is ScreenRoute.ActiveCapture -> {
-                isCapturingFlag = false
-                captureJob?.cancel()
-                horizonSensor.clearTripodBaseline()
-                LapseForegroundService.stop(activity)
-                FloatingHudService.stop(activity)
-                sessions = sessionStore.listSessions()
-                route = ScreenRoute.Library
+                runtimeState = runtimeState.copy(statusMessage = "Use STOP & SAVE (tap twice) to end shoot")
             }
             else -> Unit
         }
@@ -438,6 +432,9 @@ private fun GrailLapseRoot(
             var shotsTaken = startFrameIndex - 1
             var fgShotsTaken = 0
             var spikeFramesCount = 0
+            var wasCharging = false
+            var chargerDropped = false
+            var zeroLightCount = 0
             val startedAtMs = SystemClock.elapsedRealtime()
 
             if (runConfig.startDelaySec > 0 && startFrameIndex == 1) {
@@ -467,8 +464,12 @@ private fun GrailLapseRoot(
                     }
 
                     val bat = LapseForegroundService.readBatteryPercent(activity)
+                    val chargingNow = LapseForegroundService.isCharging(activity)
+                    if (wasCharging && !chargingNow) chargerDropped = true
+                    if (chargingNow) chargerDropped = false
+                    wasCharging = chargingNow
                     val freeMb = sessionStore.freeStorageMb()
-                    if (bat < 5 || freeMb < 500L) {
+                    if (bat < 5 || freeMb < 400L) {
                         runtimeState = runtimeState.copy(
                             fsmState = CaptureFsmState.COMPLETED,
                             batteryPercent = bat,
@@ -500,6 +501,8 @@ private fun GrailLapseRoot(
                                 nextShotInMs = remMs,
                                 elapsedMs = SystemClock.elapsedRealtime() - startedAtMs,
                                 batteryPercent = bat,
+                                isCharging = chargingNow,
+                                chargerDropped = chargerDropped,
                                 freeStorageMb = freeMb
                             )
                         }
@@ -512,7 +515,7 @@ private fun GrailLapseRoot(
                             cameraController.captureSingleFrame(
                                 exposureNs = ramp.currentExposureNs,
                                 iso = ramp.currentIso,
-                                captureRaw = runConfig.captureRaw
+                                captureRaw = runConfig.captureRaw && freeMb >= 1500L
                             )
                         }
                     } catch (e: Exception) {
@@ -524,8 +527,19 @@ private fun GrailLapseRoot(
                         continue
                     }
 
+                    // JPEG EOI magic-byte integrity guard (0xFF 0xD9)
+                    val jb = frame.jpegBytes
+                    val jpegValid = jb.size >= 10_240 &&
+                        (jb[jb.size - 2].toInt() and 0xFF) == 0xFF &&
+                        (jb[jb.size - 1].toInt() and 0xFF) == 0xD9
+                    if (!jpegValid) {
+                        runtimeState = runtimeState.copy(statusMessage = "⚠ Corrupt frame skipped — retrying…")
+                        delay(400L)
+                        continue
+                    }
+
                     val savedFile = withContext(Dispatchers.IO) {
-                        val jpg = sessionStore.saveJpegFrame(runConfig.sessionId, shotIndex, frame.jpegBytes)
+                        val jpg = sessionStore.saveJpegFrame(runConfig.sessionId, shotIndex, jb)
                         if (frame.dngBytes != null) {
                             sessionStore.saveDngFrame(runConfig.sessionId, shotIndex) { out -> out.write(frame.dngBytes) }
                         }
@@ -546,9 +560,11 @@ private fun GrailLapseRoot(
                     if (updated.isSpikeFrame) {
                         spikeFramesCount += 1
                         withContext(Dispatchers.IO) {
-                            sessionStore.appendSpikeFrame(runConfig.sessionId, shotsTaken, updated.spikeReason)
+                            sessionStore.appendSpikeFrame(runConfig.sessionId, shotsTaken, updated.spikeReason, savedFile.name)
                         }
                     }
+                    val atCeiling = updated.exposureNs >= (runConfig.maxExposureNs * 0.98).toLong() && updated.iso >= runConfig.maxIso
+                    zeroLightCount = if (atCeiling && frame.measuredLuma < 8f) zeroLightCount + 1 else 0
 
                     lumaHistory.add(frame.measuredLuma)
                     if (lumaHistory.size > 60) lumaHistory.removeAt(0)
@@ -687,6 +703,8 @@ private fun GrailLapseRoot(
                         latestFramePath = savedFile.absolutePath,
                         spikeFramesCount = spikeFramesCount,
                         statusMessage = when {
+                            chargerDropped -> "⚠ Charger dropped! Check power bank • $shutterStr"
+                            zeroLightCount >= 3 -> "⚠ No light / lens cap? • $shutterStr • ISO ${updated.iso}"
                             tripodBumped -> "⚠ Tripod moved! Check framing • $shutterStr • ISO ${updated.iso}"
                             thermalLevel.shouldDimPreview -> "Thermal ${thermalLevel.label} — tap DIM to cool"
                             updated.autoBrainTag.isNotEmpty() -> "${updated.autoBrainTag} • $shutterStr • ISO ${updated.iso}"

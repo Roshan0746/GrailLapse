@@ -50,9 +50,9 @@ object StarTrailProcessor {
         }
 
         val rawFrames = store.listFrames(sessionId)
-        val spikeSet = if (settings.skipSpikeFrames) store.readSpikeFrameIndices(sessionId) else emptySet()
-        val cleanFrames = if (spikeSet.isNotEmpty()) {
-            rawFrames.filterIndexed { idx, _ -> (idx + 1) !in spikeSet }
+        val spikeNames = if (settings.skipSpikeFrames) store.readSpikeFrameNames(sessionId) else emptySet()
+        val cleanFrames = if (spikeNames.isNotEmpty()) {
+            rawFrames.filter { it.name !in spikeNames }
         } else {
             rawFrames
         }
@@ -267,9 +267,9 @@ object StarTrailProcessor {
         }
 
         val rawFrames = store.listFrames(sessionId)
-        val spikeSet = if (settings.skipSpikeFrames) store.readSpikeFrameIndices(sessionId) else emptySet()
-        val cleanFrames = if (spikeSet.isNotEmpty()) {
-            rawFrames.filterIndexed { idx, _ -> (idx + 1) !in spikeSet }
+        val spikeNames = if (settings.skipSpikeFrames) store.readSpikeFrameNames(sessionId) else emptySet()
+        val cleanFrames = if (spikeNames.isNotEmpty()) {
+            rawFrames.filter { it.name !in spikeNames }
         } else {
             rawFrames
         }
@@ -391,9 +391,9 @@ object StarTrailProcessor {
         onProgress: (ExportProgress) -> Unit
     ): ExportProgress = withContext(Dispatchers.Default) {
         val rawFrames = store.listFrames(sessionId)
-        val spikeSet = if (settings.skipSpikeFrames) store.readSpikeFrameIndices(sessionId) else emptySet()
-        val cleanFrames = if (spikeSet.isNotEmpty()) {
-            rawFrames.filterIndexed { idx, _ -> (idx + 1) !in spikeSet }
+        val spikeNames = if (settings.skipSpikeFrames) store.readSpikeFrameNames(sessionId) else emptySet()
+        val cleanFrames = if (spikeNames.isNotEmpty()) {
+            rawFrames.filter { it.name !in spikeNames }
         } else {
             rawFrames
         }
