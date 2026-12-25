@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +49,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -57,8 +59,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
@@ -507,13 +512,14 @@ private fun ExportPreviewWell(
         }
     }
 
+    var splitFraction by remember { mutableFloatStateOf(0.5f) }
+    var wipeActive by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .grailStaggeredEntrance(index = 0)
-            .clip(RoundedCornerShape(24.dp))
-            .background(ExpWell)
-            .border(1.dp, ExpBorder, RoundedCornerShape(24.dp))
+            .grailSpecularCard(cornerRadius = 24.dp, surfaceColor = ExpWell)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -523,17 +529,52 @@ private fun ExportPreviewWell(
                 .height(206.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(ExpChassis)
-                .border(1.dp, ExpBorder, RoundedCornerShape(18.dp)),
+                .border(1.dp, ExpBorder, RoundedCornerShape(18.dp))
+                .then(
+                    if (wipeActive) {
+                        Modifier.pointerInput(Unit) {
+                            detectHorizontalDragGestures { change, _ ->
+                                change.consume()
+                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                splitFraction = (change.position.x / w).coerceIn(0.06f, 0.94f)
+                            }
+                        }
+                    } else Modifier
+                ),
             contentAlignment = Alignment.Center
         ) {
             if (previewBitmap != null) {
-                Image(
-                    bitmap = previewBitmap,
-                    contentDescription = "Frame preview",
-                    contentScale = ContentScale.Fit,
-                    colorFilter = gradeFilter,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (wipeActive) {
+                    // Left side: RAW ORIG
+                    Image(
+                        bitmap = previewBitmap,
+                        contentDescription = "Original frame",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    // Right side: GRADED (clipped from splitFraction to right edge)
+                    Image(
+                        bitmap = previewBitmap,
+                        contentDescription = "Graded frame",
+                        contentScale = ContentScale.Fit,
+                        colorFilter = gradeFilter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithContent {
+                                clipRect(left = size.width * splitFraction) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            }
+                    )
+                } else {
+                    Image(
+                        bitmap = previewBitmap,
+                        contentDescription = "Frame preview",
+                        contentScale = ContentScale.Fit,
+                        colorFilter = gradeFilter,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             } else {
                 Text(
                     text = "LOADING FRAME…",
@@ -559,6 +600,14 @@ private fun ExportPreviewWell(
                 if (horizonNorm != null) {
                     val hy = size.height * horizonNorm.coerceIn(0.35f, 0.85f)
                     drawLine(ExpSky.copy(alpha = 0.85f), Offset(0f, hy), Offset(size.width, hy), 2.5f)
+                }
+
+                if (wipeActive) {
+                    val sx = size.width * splitFraction
+                    drawLine(Color.White.copy(alpha = 0.90f), Offset(sx, 0f), Offset(sx, size.height), 2.4f)
+                    drawCircle(Color(0xD90E0F11), radius = 14f, center = Offset(sx, size.height * 0.5f))
+                    drawCircle(Color.White, radius = 14f, center = Offset(sx, size.height * 0.5f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f))
+                    drawCircle(ExpSky, radius = 4f, center = Offset(sx, size.height * 0.5f))
                 }
             }
 
@@ -592,24 +641,51 @@ private fun ExportPreviewWell(
                 )
             }
 
-            // Interactive Before/After Grade toggle pill
-            Box(
+            // Interactive Before/After Grade toggle pill (GRADED -> WIPE -> RAW ORIG)
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (showOriginal) Color(0xD9F59E0B) else Color(0xC80E0F11))
-                    .border(1.dp, if (showOriginal) Color(0xFFF59E0B) else ExpBorderActive, RoundedCornerShape(999.dp))
-                    .bouncyClick(onClick = onToggleOriginal)
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = if (showOriginal) "RAW ORIG" else "GRADED",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (showOriginal) Color.Black else ExpEmerald
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (wipeActive) ExpSky.copy(alpha = 0.9f) else Color(0xC80E0F11))
+                        .border(1.dp, if (wipeActive) ExpSky else ExpBorderActive, RoundedCornerShape(999.dp))
+                        .bouncyClick {
+                            wipeActive = !wipeActive
+                            if (wipeActive && showOriginal) onToggleOriginal()
+                        }
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = if (wipeActive) "WIPE ON" else "WIPE",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (wipeActive) Color.Black else ExpSky
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (showOriginal && !wipeActive) Color(0xD9F59E0B) else Color(0xC80E0F11))
+                        .border(1.dp, if (showOriginal && !wipeActive) Color(0xFFF59E0B) else ExpBorderActive, RoundedCornerShape(999.dp))
+                        .bouncyClick {
+                            wipeActive = false
+                            onToggleOriginal()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = if (showOriginal && !wipeActive) "RAW ORIG" else "GRADED",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (showOriginal && !wipeActive) Color.Black else ExpEmerald
+                    )
+                }
             }
         }
 

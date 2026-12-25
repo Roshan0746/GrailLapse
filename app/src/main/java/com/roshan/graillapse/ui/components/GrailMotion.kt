@@ -1,5 +1,8 @@
 package com.roshan.graillapse.ui.components
 
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -10,6 +13,18 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,16 +33,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
  * Staggered spring entrance animation for cards, decks, and rows.
- * Gives screens a tactile, hardware-calibrated settling motion.
+ * Gives screens a tactile, hardware-calibrated settling motion at 120Hz.
  */
 fun Modifier.grailStaggeredEntrance(
     index: Int,
@@ -101,6 +120,94 @@ fun Modifier.grailAmbientShimmer(
                 end = Offset(endX, h)
             )
         )
+    }
+}
+
+/**
+ * 3-Layer Matte Hardware Bevel: translucent elevated surface with
+ * crisp top-edge specular highlight gradient for Leica/Apple Pro depth.
+ */
+fun Modifier.grailSpecularCard(
+    cornerRadius: Dp = 24.dp,
+    surfaceColor: Color = Color(0xE014161A),
+    topBorderAlpha: Float = 0.16f,
+    bottomBorderAlpha: Float = 0.04f
+): Modifier = this
+    .clip(RoundedCornerShape(cornerRadius))
+    .background(surfaceColor)
+    .border(
+        width = 1.dp,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = topBorderAlpha),
+                Color.White.copy(alpha = bottomBorderAlpha)
+            )
+        ),
+        shape = RoundedCornerShape(cornerRadius)
+    )
+
+/**
+ * Center-bright, edge-faded hairline divider for clean visual separation.
+ */
+@Composable
+fun GrailHairlineDivider(
+    modifier: Modifier = Modifier,
+    color: Color = Color.White,
+    alpha: Float = 0.14f
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(0.8.dp)
+            .background(
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        color.copy(alpha = alpha),
+                        Color.Transparent
+                    )
+                )
+            )
+    )
+}
+
+/**
+ * Smooth vertical rolling odometer text for live frame counters,
+ * shutter speeds, ISO values, and telemetry readouts.
+ */
+@Composable
+fun RollingNumberText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier
+) {
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            (slideInVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(160))) togetherWith
+                (slideOutVertically(tween(140, easing = FastOutSlowInEasing)) { -it / 2 } + fadeOut(tween(120)))
+        },
+        modifier = modifier,
+        label = "rollingNumber"
+    ) { value ->
+        Text(text = value, style = style)
+    }
+}
+
+/**
+ * Hardware-calibrated haptic feedback helpers for dials, toggles, and shutter actions.
+ */
+object GrailHaptics {
+    fun tick(view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    fun tap(view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+    }
+
+    fun confirm(view: View) {
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
 }
 
