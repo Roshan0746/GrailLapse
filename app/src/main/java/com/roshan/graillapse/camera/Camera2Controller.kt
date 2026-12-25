@@ -304,11 +304,15 @@ class Camera2Controller(private val context: Context) {
                 val img = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
                 try {
                     val now = System.nanoTime()
-                    if (now - lastMeterTimestampNs.get() > 140_000_000L) {
+                    if (now - lastMeterTimestampNs.get() > 320_000_000L) {
                         lastMeterTimestampNs.set(now)
-                        val reading = LumaMeter.measureTrimmedMeanY(img, sampleStep = 4, zone = meterZone)
-                        _liveLuma.value = reading.trimmedMeanY
-                        _liveHistogram.value = reading.bins24
+                        val reading = LumaMeter.measureTrimmedMeanY(img, sampleStep = 6, zone = meterZone)
+                        if (kotlin.math.abs(reading.trimmedMeanY - _liveLuma.value) >= 1.5f) {
+                            _liveLuma.value = reading.trimmedMeanY
+                        }
+                        if (!reading.bins24.contentEquals(_liveHistogram.value)) {
+                            _liveHistogram.value = reading.bins24
+                        }
                     }
                 } finally {
                     img.close()

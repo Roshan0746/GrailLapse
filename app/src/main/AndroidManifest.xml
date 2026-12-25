@@ -34,6 +34,7 @@
         android:maxSdkVersion="32" />
 
     <application
+        android:hardwareAccelerated="true"
         android:name=".GrailLapseApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

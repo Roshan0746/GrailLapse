@@ -19,8 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -177,20 +178,40 @@ fun PresetStudioSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { if (it.length <= 28) newName = it },
-                    placeholder = { Text("Save current preset name…", fontSize = 10.sp, color = PsMuted) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = PsSky,
-                        unfocusedBorderColor = PsBorder,
-                        focusedTextColor = PsText,
-                        unfocusedTextColor = PsText,
-                        cursorColor = PsVermilion
-                    ),
-                    modifier = Modifier.weight(1f).height(46.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(PsChassis)
+                        .border(1.dp, if (newName.isNotEmpty()) PsSky else PsBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (newName.isEmpty()) {
+                        Text(
+                            text = "Preset name (e.g. Camp Stars)",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            color = PsMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = newName,
+                        onValueChange = { if (it.length <= 28) newName = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PsText
+                        ),
+                        cursorBrush = SolidColor(PsVermilion),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .height(40.dp)

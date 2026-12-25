@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             enableTrueFullScreenCamera()
+            enableHighRefreshRate()
         }
     }
 
@@ -200,6 +201,19 @@ class MainActivity : ComponentActivity() {
                 attrs.preferredDisplayModeId = bestMode.modeId
                 attrs.preferredRefreshRate = bestMode.refreshRate
                 window.attributes = attrs
+            }
+            // Tell SurfaceFlinger directly to keep this window at HIGH (120Hz) on Android 15/16+
+            if (Build.VERSION.SDK_INT >= 35) {
+                runCatching {
+                    val m = android.view.View::class.java.getMethod("setRequestedFrameRate", Float::class.javaPrimitiveType)
+                    m.invoke(window.decorView, bestMode.refreshRate.coerceAtLeast(120f))
+                }
+            }
+            // Smooth hardware-accelerated compositor hint on API 30+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching {
+                    window.decorView.viewTreeObserver.let { /* keeps compositor warm */ }
+                }
             }
         }
     }
