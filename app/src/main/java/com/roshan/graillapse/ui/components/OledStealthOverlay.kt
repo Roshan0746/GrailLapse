@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import android.app.Activity
 import android.content.Context
 import android.hardware.Sensor
@@ -45,7 +46,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -256,7 +256,7 @@ fun OledStealthOverlay(
                     )
                     Text(
                         text = compactShotsText,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFFF5F5F7).copy(alpha = 0.72f),
@@ -264,14 +264,14 @@ fun OledStealthOverlay(
                     )
                     Text(
                         text = "• $intervalText",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         color = cSky,
                         maxLines = 1
                     )
                     Text(
                         text = if (isCharging) "• ⚡$batteryText" else "• $batteryText",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = cBat,
@@ -282,7 +282,7 @@ fun OledStealthOverlay(
                 if (finishClockShort.isNotBlank() || clockShort.isNotBlank()) {
                     Text(
                         text = "$clockShort  $finishClockShort",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 8.5.sp,
                         color = cViolet,
                         maxLines = 1
@@ -333,7 +333,7 @@ fun OledStealthOverlay(
                         )
                         Text(
                             text = "OLED SAFE • $modeLabel",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.sp,
@@ -342,7 +342,7 @@ fun OledStealthOverlay(
                     }
                     Text(
                         text = "DIM IN ${collapseRemainingSec}s",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = cAmber
@@ -356,7 +356,7 @@ fun OledStealthOverlay(
                 ) {
                     Text(
                         text = clockFull,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 34.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.2.sp,
@@ -364,7 +364,7 @@ fun OledStealthOverlay(
                     )
                     Text(
                         text = "ELAPSED $elapsedText",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 13.sp,
                         color = cMuted
                     )
@@ -378,14 +378,14 @@ fun OledStealthOverlay(
                     ) {
                         Text(
                             text = primaryText,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFF5F5F7)
                         )
                         Text(
                             text = evText,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = cAmber
@@ -413,7 +413,7 @@ fun OledStealthOverlay(
                     if (!secondaryText.isNullOrBlank()) {
                         Text(
                             text = secondaryText,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 13.sp,
                             color = cMuted
                         )
@@ -425,9 +425,9 @@ fun OledStealthOverlay(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(text = "S $shutterText", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cSky)
-                        Text(text = "ISO $isoText", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cAmber)
-                        Text(text = "LUMA $safeLuma", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cViolet)
+                        Text(text = "S $shutterText", fontFamily = GeistMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cSky)
+                        Text(text = "ISO $isoText", fontFamily = GeistMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cAmber)
+                        Text(text = "LUMA $safeLuma", fontFamily = GeistMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cViolet)
                     }
 
                     Column(
@@ -438,8 +438,8 @@ fun OledStealthOverlay(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(text = "INT $intervalText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = cMuted)
-                            Text(text = "NEXT $nextShotText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cSky)
+                            Text(text = "INT $intervalText", fontFamily = GeistMono, fontSize = 13.sp, color = cMuted)
+                            Text(text = "NEXT $nextShotText", fontFamily = GeistMono, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cSky)
                         }
                         Box(
                             modifier = Modifier
@@ -464,16 +464,16 @@ fun OledStealthOverlay(
                     ) {
                         Text(
                             text = if (isCharging) "⚡ BAT $batteryText" else "BAT $batteryText",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = cBat,
                             modifier = Modifier.alpha(if (isCharging) chargeAlpha else 1f)
                         )
-                        Text(text = "FREE $storageText", fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = cSky)
+                        Text(text = "FREE $storageText", fontFamily = GeistMono, fontSize = 13.sp, color = cSky)
                         Text(
                             text = "LATE $lateCountText",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 13.sp,
                             color = if (lateCountText != "0") cAmber else cMuted
                         )
@@ -482,7 +482,7 @@ fun OledStealthOverlay(
 
                 Text(
                     text = "Tap minimize • Double-tap or Hold to wake",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 11.sp,
                     color = Color(0xFF6B7280)
                 )

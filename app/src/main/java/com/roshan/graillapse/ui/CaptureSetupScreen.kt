@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import com.roshan.graillapse.ui.components.PresetStudioSheet
 
 import com.roshan.graillapse.ui.components.EvCoordinatedHint
@@ -108,7 +109,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -656,7 +656,7 @@ fun CaptureSetupScreen(
             ) {
                 Text(
                     text = "TIMER",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF9CA3AF)
@@ -682,7 +682,7 @@ fun CaptureSetupScreen(
             ) {
                 Text(
                     text = "FG ZONE",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF9CA3AF)
@@ -714,7 +714,7 @@ fun CaptureSetupScreen(
             ) {
                 Text(
                     text = if (config.targetShots > 0) "Finishes ~$estFinishClock • Safe Int ${String.format(Locale.US, "%.1fs", safeIntervalSec)}" else "Runs until STOP • Safe 5% / 500MB",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.5.sp,
                     color = Color.White.copy(alpha = 0.68f)
                 )
@@ -809,14 +809,14 @@ fun CaptureSetupScreen(
                         ) {
                             Text(
                                 text = "HOLY GRAIL DUAL EV",
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = GeistMono,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF9CA3AF)
                             )
                             Text(
                                 text = String.format(Locale.US, "Auto Max S %.1fs • SAFE", autoMaxSec),
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = GeistMono,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF22C55E)
@@ -834,7 +834,7 @@ fun CaptureSetupScreen(
                             )
                             Text(
                                 text = String.format(Locale.US, "%+.1f EV", config.nightEvBias),
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = GeistMono,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF7DD3FC)
@@ -862,7 +862,7 @@ fun CaptureSetupScreen(
                             )
                             Text(
                                 text = String.format(Locale.US, "%+.1f EV", config.sunEvBias),
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = GeistMono,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFFCD34D)
@@ -1083,7 +1083,7 @@ fun CaptureSetupScreen(
             ) {
                 Text(
                     "SHOOTING PRESETS",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White.copy(alpha = 0.88f)
@@ -1120,7 +1120,7 @@ fun CaptureSetupScreen(
                         Text(preset.name, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                         Text(
                             "${intSec}s × ${preset.targetShots} ≈ ${durMin}m",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 9.5.sp,
                             color = if (isSel) accent else Color.White.copy(alpha = 0.68f)
                         )
@@ -1376,7 +1376,7 @@ fun CaptureSetupScreen(
                                 Image(bitmap = lp.asImageBitmap(), contentDescription = "Loupe Focus Peaking", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             }
                         } else {
-                            Text("Loading...", fontFamily = FontFamily.Monospace, fontSize = 9.sp, color = Color.White.copy(alpha = 0.6f))
+                            Text("Loading...", fontFamily = GeistMono, fontSize = 9.sp, color = Color.White.copy(alpha = 0.6f))
                         }
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val cx = size.width / 2f
@@ -1418,10 +1418,10 @@ fun CaptureSetupScreen(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("LUMA", fontFamily = FontFamily.Monospace, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.75f))
+                        Text("LUMA", fontFamily = GeistMono, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.75f))
                         Text(
                             if (isOverWarn) "CLIP ${String.format(Locale.US, "%.1f%%", overPct)}" else "SAFE",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isOverWarn) Color(0xFFD62218) else Color(0xFF22C55E)
@@ -1559,7 +1559,7 @@ fun CaptureSetupScreen(
                 )
                 Text(
                     text = "PRESET: ${selectedPreset.name.uppercase(Locale.US)} ▾",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.4.sp,
@@ -1568,7 +1568,7 @@ fun CaptureSetupScreen(
                 )
                 Text(
                     text = "${batteryPct}%",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White.copy(alpha = 0.72f)
@@ -1656,7 +1656,7 @@ fun CaptureSetupScreen(
                     ) {
                         Text(
                             text = tab.shortLabel,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = if (isSel) Color.White else Color(0xFF838892),
@@ -1906,7 +1906,7 @@ fun CaptureSetupScreen(
                     else -> {
                         Text(
                             testPreviewError ?: "Preview unavailable",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 12.sp,
                             color = Color.White.copy(alpha = 0.7f),
                             modifier = Modifier.align(Alignment.Center)
@@ -1928,7 +1928,7 @@ fun CaptureSetupScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "TEST PREVIEW • NOT SAVED",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = accent
@@ -1936,7 +1936,7 @@ fun CaptureSetupScreen(
                         val mfTxt = if (config.focusDistanceDiopters <= 0.01f) "∞" else String.format(Locale.US, "%.2fD", config.focusDistanceDiopters)
                         Text(
                             "${ExposureFormat.formatShutter(config.startExposureNs)} • ISO ${config.baseIso} • MF $mfTxt",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 10.5.sp,
                             color = Color.White.copy(alpha = 0.9f)
                         )
@@ -1978,7 +1978,7 @@ fun CaptureSetupScreen(
                     ) {
                         Text(
                             "Double-tap or pinch to inspect focus",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 9.5.sp,
                             color = Color.White.copy(alpha = 0.65f)
                         )
@@ -2008,7 +2008,7 @@ fun CaptureSetupScreen(
             ) {
                 Text(
                     "READY TO SHOOT • ${selectedPreset.name}",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = accent
@@ -2070,14 +2070,14 @@ private fun MetricCol(label: String, value: String, valueColor: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 13.sp,
             fontWeight = FontWeight.ExtraBold,
             color = valueColor
         )
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 8.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White.copy(alpha = 0.56f),
@@ -2116,7 +2116,7 @@ private fun StepperRow(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = valueText,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White,
@@ -2124,7 +2124,7 @@ private fun StepperRow(
             )
             Text(
                 text = label,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 7.5.sp,
                 color = Color.White.copy(alpha = 0.55f),
                 letterSpacing = 0.8.sp
@@ -2153,7 +2153,7 @@ private fun ConfirmRow(label: String, value: String, highlightColor: Color = Col
         Text(text = label, fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.65f))
         Text(
             text = value,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             color = highlightColor
@@ -2278,7 +2278,7 @@ private fun StatusStrip(dotColor: Color, text: String) {
         Box(modifier = Modifier.size(6.5.dp).clip(CircleShape).background(dotColor))
         Text(
             text = text,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White,

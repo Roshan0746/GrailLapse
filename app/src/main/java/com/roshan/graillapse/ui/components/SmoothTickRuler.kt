@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,7 +41,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -148,7 +148,7 @@ fun SmoothTickRuler(
         ) {
             Text(
                 text = valueText,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = Color.White,

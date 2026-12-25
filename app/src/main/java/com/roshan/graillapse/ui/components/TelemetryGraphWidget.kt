@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -35,7 +36,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,7 +87,7 @@ fun HolyGrailTelemetryDrawer(
             ) {
                 Text(
                     text = "HOLY GRAIL TELEMETRY",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.7.sp,
@@ -102,7 +102,7 @@ fun HolyGrailTelemetryDrawer(
                     ) {
                         Text(
                             text = "${outliersRejected}× SPIKE BLOCKED",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = TelAmber
@@ -112,7 +112,7 @@ fun HolyGrailTelemetryDrawer(
             }
             Text(
                 text = if (expanded) "HIDE ▴" else "GRAPH ▾",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = TelTextMuted
@@ -139,7 +139,7 @@ fun HolyGrailTelemetryDrawer(
                     Text(
                         text = "SKY $rateStr",
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = TelTextMuted,
@@ -194,7 +194,7 @@ fun HolyGrailTelemetryDrawer(
                     if (lumaHistory.size < 2) {
                         Text(
                             text = "COLLECTING TELEMETRY…",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 9.sp,
                             color = TelTextMuted,
                             modifier = Modifier.align(Alignment.Center)
@@ -220,7 +220,7 @@ private fun LegendChip(label: String, color: Color) {
         )
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Bold,
             color = TelTextMuted

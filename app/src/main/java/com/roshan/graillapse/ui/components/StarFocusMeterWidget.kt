@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -21,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,7 +73,7 @@ fun StarFocusMeterHud(
                 PulseDot(color = accent, active = tackSharp, size = 6.dp)
                 Text(
                     text = if (tackSharp) "TACK SHARP" else "STAR FOCUS",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp,
@@ -83,7 +83,7 @@ fun StarFocusMeterHud(
             Text(
                 text = "FWHM ${String.format(Locale.US, "%.1f", fwhmPx)}px",
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = SfText,
@@ -122,7 +122,7 @@ fun StarFocusMeterHud(
             OdometerText(
                 text = "NOW ${sharpnessPct}%",
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = SfText
@@ -131,7 +131,7 @@ fun StarFocusMeterHud(
             Text(
                 text = "PEAK ${peakHoldPct}% • TAP RST",
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 8.5.sp,
                     color = SfMuted,
                     fontFeatureSettings = "tnum"

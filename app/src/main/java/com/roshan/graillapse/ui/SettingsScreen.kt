@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +44,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,7 +133,7 @@ fun SettingsScreen(
                 Column {
                     Text(
                         text = "SETTINGS",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         letterSpacing = 1.0.sp,
@@ -141,7 +141,7 @@ fun SettingsScreen(
                     )
                     Text(
                         text = "ENGINE, DISPLAY & EXPORT DEFAULTS",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 9.5.sp,
                         letterSpacing = 0.6.sp,
                         color = SetTextMuted
@@ -157,7 +157,7 @@ fun SettingsScreen(
             ) {
                 Text(
                     text = "v${BuildConfig.VERSION_NAME}",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = SetEmerald
@@ -177,7 +177,7 @@ fun SettingsScreen(
             ) {
                 Text(
                     text = statusBanner,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = SetEmerald
@@ -309,7 +309,7 @@ fun SettingsScreen(
             SettingsCard(index = 3, icon = Icons.Default.ScreenRotation, title = "HORIZON LEVELER CALIBRATION", accent = SetEmerald) {
                 Text(
                     text = String.format(Locale.US, "Current offset: %+.2f° (Landscape & Portrait auto-remapped)", settings.horizonCalibrationDeg),
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     color = SetTextMuted
                 )
@@ -373,13 +373,13 @@ fun SettingsScreen(
                     ) {
                         Text(
                             text = "DEFAULT DEFLICKER",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 10.sp,
                             color = SetTextMuted
                         )
                         Text(
                             text = "${(settings.defaultDeflickerStrength * 100f).toInt()}%",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = SetSky
@@ -411,13 +411,13 @@ fun SettingsScreen(
                 ) {
                     Text(
                         text = "FREE STORAGE",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         color = SetTextMuted
                     )
                     Text(
                         text = String.format(Locale.US, "%.1f GB", freeStorageMb / 1024f),
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = SetTextPrimary
@@ -451,7 +451,7 @@ fun SettingsScreen(
                 GrailHairlineDivider()
                 Text(
                     text = "GrailLapse v${BuildConfig.VERSION_NAME} (Code ${BuildConfig.VERSION_CODE}) • Native Camera2 + GLES 3.0 + MediaCodec",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.5.sp,
                     color = SetTextMuted
                 )
@@ -490,7 +490,7 @@ private fun SettingsCard(
             )
             Text(
                 text = title,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.7.sp,
@@ -517,7 +517,7 @@ private fun SettingsToggleRow(
         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
             Text(
                 text = title,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = SetTextPrimary
@@ -552,7 +552,7 @@ private fun <T> SettingsChipRow(
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 9.5.sp,
             letterSpacing = 0.5.sp,
             color = SetTextMuted
@@ -582,7 +582,7 @@ private fun <T> SettingsChipRow(
                 ) {
                     Text(
                         text = text,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (active) accent else SetTextMuted,
@@ -624,7 +624,7 @@ private fun SettingsActionButton(
         }
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             color = color

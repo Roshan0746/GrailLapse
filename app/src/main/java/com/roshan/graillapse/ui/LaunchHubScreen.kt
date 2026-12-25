@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -39,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -210,7 +210,7 @@ private fun HubHeader(
             Text(
                 text = "$projectCount PROJECTS  •  $freeGbText",
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 0.6.sp,
@@ -245,7 +245,7 @@ private fun HubHeader(
                 )
                 Text(
                     text = "RED",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (astroRedMode) Color.White else HubTextMuted
@@ -322,7 +322,7 @@ private fun CaptureDeckCard(
                 PulseDot(color = HubEmerald, active = true, size = 6.dp)
                 Text(
                     text = "LIVE AE",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp,
@@ -399,7 +399,7 @@ private fun ProjectsDeckCard(
                 Text(
                     text = "$projectCount PROJECTS",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.6.sp,
@@ -441,7 +441,7 @@ private fun DeckActionPill(label: String, arrowColor: Color, elevated: Boolean) 
     ) {
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.6.sp,
@@ -449,7 +449,7 @@ private fun DeckActionPill(label: String, arrowColor: Color, elevated: Boolean) 
         )
         Text(
             text = "→",
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = arrowColor
@@ -495,7 +495,7 @@ private fun RemoteDeckRow(remoteActive: Boolean, onClick: () -> Unit) {
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = "Offline QR • Control Start/Stop & Exposure from Tent",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 10.sp,
                 color = HubTextMuted
             )
@@ -514,7 +514,7 @@ private fun RemoteDeckRow(remoteActive: Boolean, onClick: () -> Unit) {
         ) {
             Text(
                 text = if (remoteActive) "QR READY" else "QR PAIR",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (remoteActive) HubEmerald else HubTextPrimary
@@ -532,7 +532,7 @@ private fun RecentSessionDock(
     Column(modifier = Modifier.padding(bottom = 6.dp)) {
         Text(
             text = "RECENT SESSION",
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.9.sp,
@@ -563,7 +563,7 @@ private fun RecentSessionDock(
                 Text(
                     text = "$frameCount FRAMES  •  ${String.format(Locale.US, "%.1fs", frameCount / 60f)} @ 60FPS",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         color = HubTextMuted,
                         fontFeatureSettings = "tnum"
@@ -579,7 +579,7 @@ private fun RecentSessionDock(
             ) {
                 Text(
                     text = "EXPORT",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -623,7 +623,7 @@ private fun IncompleteSessionBanner(
                 )
                 Text(
                     text = "RECOVERABLE SESSION",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.7.sp,
@@ -632,7 +632,7 @@ private fun IncompleteSessionBanner(
             }
             Text(
                 text = "DISMISS ✕",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = HubTextMuted,
@@ -662,7 +662,7 @@ private fun IncompleteSessionBanner(
             ) {
                 Text(
                     text = "RESUME SHOOT",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
@@ -680,7 +680,7 @@ private fun IncompleteSessionBanner(
             ) {
                 Text(
                     text = "EXPORT NOW",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = HubTextPrimary
@@ -703,7 +703,7 @@ private fun EmptySessionTip() {
     ) {
         Text(
             text = "Every capture creates an isolated folder with sequential IMG_000001.jpg frames.",
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 10.sp,
             lineHeight = 14.sp,
             color = HubTextMuted

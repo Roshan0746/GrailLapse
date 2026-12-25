@@ -17,9 +17,12 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.roshan.graillapse.R
 
 val LocalAstroRedMode = compositionLocalOf { false }
 
@@ -119,44 +122,120 @@ private val OledColorScheme = darkColorScheme(
     outline = GrailColors.Border
 )
 
+val GeistSans = FontFamily(
+    Font(R.font.geist_regular, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.geist_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.geist_medium, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.geist_semibold, FontWeight.SemiBold, FontStyle.Normal),
+    Font(R.font.geist_bold, FontWeight.Bold, FontStyle.Normal)
+)
+
+val GeistMono = FontFamily(
+    Font(R.font.geist_mono_medium, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.geist_mono_bold, FontWeight.Bold, FontStyle.Normal)
+)
+
 private val GrailTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = GeistSans,
         fontWeight = FontWeight.Bold,
         fontSize = 52.sp,
         letterSpacing = (-1.5).sp,
         color = GrailColors.TextPrimary
     ),
-    titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+    displayMedium = TextStyle(
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.Bold,
+        fontSize = 40.sp,
+        letterSpacing = (-0.8).sp,
+        color = GrailColors.TextPrimary
+    ),
+    displaySmall = TextStyle(
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 32.sp,
+        letterSpacing = (-0.6).sp,
+        color = GrailColors.TextPrimary
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        letterSpacing = (-0.5).sp,
+        color = GrailColors.TextPrimary
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 24.sp,
+        letterSpacing = (-0.4).sp,
+        color = GrailColors.TextPrimary
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = GeistSans,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
+        letterSpacing = (-0.3).sp,
+        color = GrailColors.TextPrimary
+    ),
+    titleLarge = TextStyle(
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        letterSpacing = (-0.3).sp,
         color = GrailColors.TextPrimary
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = GeistSans,
         fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        letterSpacing = (-0.2).sp,
+        color = GrailColors.TextPrimary
+    ),
+    titleSmall = TextStyle(
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        letterSpacing = (-0.1).sp,
+        color = GrailColors.TextPrimary
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         color = GrailColors.TextPrimary
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = GeistSans,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         color = GrailColors.TextSecondary
     ),
+    bodySmall = TextStyle(
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.sp,
+        color = GrailColors.TextSecondary
+    ),
+    labelLarge = TextStyle(
+        fontFamily = GeistSans,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        letterSpacing = 0.sp,
+        color = GrailColors.TextPrimary
+    ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = GeistSans,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        letterSpacing = 0.5.sp,
+        letterSpacing = 0.2.sp,
         color = GrailColors.TextPrimary
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = GeistSans,
         fontWeight = FontWeight.Medium,
         fontSize = 10.sp,
-        letterSpacing = 0.8.sp,
+        letterSpacing = 0.4.sp,
         color = GrailColors.TextSecondary
     )
 )

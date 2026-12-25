@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import android.content.res.Configuration
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -53,7 +54,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -299,7 +299,7 @@ fun ActiveCaptureScreen(
                     if (remoteUrl != null) {
                         Text(
                             text = "Tent Browser: $remoteUrl",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 10.sp,
                             color = CapSky,
                             maxLines = 1,
@@ -401,7 +401,7 @@ private fun CaptureTopBar(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (state.fsmState == CaptureFsmState.PRE_DELAY) "DELAY ${state.delayRemainingSec}s" else state.fsmState.displayLabel,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
                 letterSpacing = 0.8.sp,
@@ -420,7 +420,7 @@ private fun CaptureTopBar(
             ) {
                 Text(
                     text = if (showLiveView) "INFO" else "LIVE",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (showLiveView) CapSky else CapTextPrimary
@@ -451,7 +451,7 @@ private fun CaptureTopBar(
                 Text(
                     text = if (state.chargerDropped) "⚠ ${state.batteryPercent}%" else "BAT ${state.batteryPercent}%",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = when {
@@ -491,7 +491,7 @@ private fun CaptureLiveViewWell(
         } else {
             Text(
                 text = "Waiting for first captured frame…",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 11.sp,
                 color = CapTextMuted
             )
@@ -509,7 +509,7 @@ private fun CaptureLiveViewWell(
             Text(
                 text = "${state.shotsCaptured}/$tStr • ${ExposureFormat.formatShutter(state.currentExposureNs)} • ISO ${state.currentIso} • Y ${state.currentLuma.toInt()}",
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = CapTextPrimary,
@@ -546,7 +546,7 @@ private fun CaptureHeroCard(state: RuntimeState, compact: Boolean) {
             OdometerText(
                 text = shotStr,
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = if (compact) 48.sp else 68.sp,
                     letterSpacing = (-2).sp,
@@ -556,7 +556,7 @@ private fun CaptureHeroCard(state: RuntimeState, compact: Boolean) {
             Text(
                 text = "/$targetStr",
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Medium,
                     fontSize = if (compact) 18.sp else 24.sp,
                     color = CapTextMuted,
@@ -594,15 +594,15 @@ private fun CaptureHeroCard(state: RuntimeState, compact: Boolean) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 text = "ELAPSED ${ExposureFormat.formatDuration(state.elapsedMs)}",
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 9.5.sp, color = CapTextMuted, fontFeatureSettings = "tnum")
+                style = TextStyle(fontFamily = GeistMono, fontSize = 9.5.sp, color = CapTextMuted, fontFeatureSettings = "tnum")
             )
             Text(
                 text = if (etaRemainingMs > 0L) "ETA ${ExposureFormat.formatDuration(etaRemainingMs)}" else "UNLIMITED",
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = CapTextPrimary, fontFeatureSettings = "tnum")
+                style = TextStyle(fontFamily = GeistMono, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = CapTextPrimary, fontFeatureSettings = "tnum")
             )
             Text(
                 text = if (etaRemainingMs > 0L) "DONE ~$finishClock" else "INT ${String.format(Locale.US, "%.1fs", state.effectiveIntervalMs / 1000f)}",
-                style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = CapEmerald, fontFeatureSettings = "tnum")
+                style = TextStyle(fontFamily = GeistMono, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = CapEmerald, fontFeatureSettings = "tnum")
             )
         }
     }
@@ -629,7 +629,7 @@ private fun CaptureEvDimDock(compact: Boolean, onNudgeEv: (Int) -> Unit, onDim: 
         ) {
             Icon(Icons.Default.Remove, contentDescription = null, tint = CapTextPrimary, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("1/3 EV", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = CapTextPrimary)
+            Text("1/3 EV", fontFamily = GeistMono, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = CapTextPrimary)
         }
         Row(
             modifier = Modifier
@@ -644,7 +644,7 @@ private fun CaptureEvDimDock(compact: Boolean, onNudgeEv: (Int) -> Unit, onDim: 
         ) {
             Icon(Icons.Default.DarkMode, contentDescription = "Dim OLED", tint = CapAmber, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("DIM", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = CapTextPrimary)
+            Text("DIM", fontFamily = GeistMono, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = CapTextPrimary)
         }
         Row(
             modifier = Modifier
@@ -659,7 +659,7 @@ private fun CaptureEvDimDock(compact: Boolean, onNudgeEv: (Int) -> Unit, onDim: 
         ) {
             Icon(Icons.Default.Add, contentDescription = null, tint = CapTextPrimary, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("1/3 EV", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = CapTextPrimary)
+            Text("1/3 EV", fontFamily = GeistMono, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = CapTextPrimary)
         }
     }
 }
@@ -679,7 +679,7 @@ private fun CaptureStatusAndRemoteRow(
     ) {
         Text(
             text = state.statusMessage,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 10.sp,
             color = CapTextMuted,
             maxLines = 1,
@@ -700,7 +700,7 @@ private fun CaptureStatusAndRemoteRow(
             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(if (bubbleEnabled) CapSky else CapTextMuted))
             Text(
                 text = if (bubbleEnabled) "BUBBLE" else "HUD",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (bubbleEnabled) CapSky else CapTextMuted
@@ -720,7 +720,7 @@ private fun CaptureStatusAndRemoteRow(
             Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(if (remoteUrl != null) CapEmerald else CapTextMuted))
             Text(
                 text = if (remoteUrl != null) "REMOTE ON" else "REMOTE OFF",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (remoteUrl != null) CapEmerald else CapTextMuted
@@ -760,7 +760,7 @@ private fun CaptureActionButtonsRow(
             Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = if (isPaused) "RESUME" else "PAUSE",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.5.sp,
                 letterSpacing = 0.7.sp,
@@ -787,7 +787,7 @@ private fun CaptureActionButtonsRow(
             Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = if (stopArmed) "TAP TO CONFIRM" else "STOP & SAVE",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
                 letterSpacing = 0.6.sp,

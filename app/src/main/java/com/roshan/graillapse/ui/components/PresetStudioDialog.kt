@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -115,7 +115,7 @@ fun PresetStudioSheet(
                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(PsVermilion))
                 Text(
                     text = "PRESET STUDIO",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 0.8.sp,
@@ -148,7 +148,7 @@ fun PresetStudioSheet(
             ) {
                 Text(
                     text = "APPLYING ${loadingLabel?.uppercase(Locale.US)}…",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = PsText
@@ -161,7 +161,7 @@ fun PresetStudioSheet(
                 )
                 Text(
                     text = loadingStep,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.5.sp,
                     color = PsSky
                 )
@@ -191,7 +191,7 @@ fun PresetStudioSheet(
                     if (newName.isEmpty()) {
                         Text(
                             text = "Preset name (e.g. Camp Stars)",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 10.5.sp,
                             color = PsMuted,
                             maxLines = 1,
@@ -203,7 +203,7 @@ fun PresetStudioSheet(
                         onValueChange = { if (it.length <= 28) newName = it },
                         singleLine = true,
                         textStyle = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = PsText
@@ -228,7 +228,7 @@ fun PresetStudioSheet(
                 ) {
                     Text(
                         text = "+ SAVE",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White
@@ -245,7 +245,7 @@ fun PresetStudioSheet(
             ) {
                 Text(
                     text = "BUILT-IN PRESETS",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = PsMuted,
@@ -279,7 +279,7 @@ fun PresetStudioSheet(
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "MY SAVED PRESETS (${customList.size})",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                         color = PsSky,
@@ -338,7 +338,7 @@ private fun PresetCardItem(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = title,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = PsText
@@ -351,7 +351,7 @@ private fun PresetCardItem(
                 ) {
                     Text(
                         text = badge,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = badgeColor
@@ -361,7 +361,7 @@ private fun PresetCardItem(
             if (onDelete != null) {
                 Text(
                     text = "DEL",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFFEF4444),
@@ -391,7 +391,7 @@ private fun PresetCardItem(
                 ) {
                     Text(
                         text = ch,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = PsText

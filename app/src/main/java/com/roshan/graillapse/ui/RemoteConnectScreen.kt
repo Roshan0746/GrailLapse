@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,7 +31,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -104,7 +104,7 @@ fun RemoteConnectScreen(
                 Column {
                     Text(
                         text = "REMOTE CONNECT",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         letterSpacing = 0.8.sp,
@@ -112,7 +112,7 @@ fun RemoteConnectScreen(
                     )
                     Text(
                         text = "OFFLINE TENT CONTROLLER",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         letterSpacing = 0.6.sp,
                         color = RemTextMuted
@@ -141,7 +141,7 @@ fun RemoteConnectScreen(
                 )
                 Text(
                     text = if (isLive) "ONLINE" else "OFFLINE",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (isLive) RemEmerald else RemTextMuted
@@ -184,7 +184,7 @@ fun RemoteConnectScreen(
                     Text(
                         text = remoteUrl,
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = RemSky,
@@ -203,7 +203,7 @@ fun RemoteConnectScreen(
                         Text(
                             text = "PIN: $pin  •  SCAN WITH TENT PHONE",
                             style = TextStyle(
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = GeistMono,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = RemTextPrimary,
@@ -245,7 +245,7 @@ fun RemoteConnectScreen(
                 Text(
                     text = "INT ${String.format(Locale.US, "%.1fs", intervalMs / 1000f)}",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = RemTextPrimary,
@@ -255,7 +255,7 @@ fun RemoteConnectScreen(
                 Text(
                     text = "TARGET $targetShots SHOTS",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = RemTextMuted,
@@ -286,7 +286,7 @@ fun RemoteConnectScreen(
             ) {
                 Text(
                     text = if (isLive) "STOP REMOTE SERVER" else "START REMOTE SERVER & QR",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     letterSpacing = 0.7.sp,
@@ -306,7 +306,7 @@ fun RemoteConnectScreen(
             ) {
                 Text(
                     text = "OPEN CAMERA SETUP",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     letterSpacing = 0.7.sp,

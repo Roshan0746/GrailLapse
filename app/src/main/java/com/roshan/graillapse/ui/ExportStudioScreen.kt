@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.platform.LocalConfiguration
@@ -66,7 +67,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -200,7 +200,7 @@ fun ExportStudioScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "⚠ $spikeFrameCount SPIKE FRAMES FLAGGED",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
                         color = Color(0xFFF59E0B)
@@ -227,7 +227,7 @@ fun ExportStudioScreen(
                 ) {
                     Text(
                         text = if (settings.skipSpikeFrames) "AUTO-SKIP" else "KEEP ALL",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.5.sp,
                         color = if (settings.skipSpikeFrames) ExpEmerald else ExpTextPrimary
@@ -418,7 +418,7 @@ private fun ExportHeader(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "EXPORT STUDIO",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     letterSpacing = 0.8.sp,
@@ -428,7 +428,7 @@ private fun ExportHeader(
                 Text(
                     text = "$sessionName  •  ${frameCount}F$fgMeta",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         color = ExpTextMuted,
                         fontFeatureSettings = "tnum"
@@ -449,7 +449,7 @@ private fun ExportHeader(
             Text(
                 text = badgeText,
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     color = ExpTextPrimary,
@@ -577,7 +577,7 @@ private fun ExportPreviewWell(
             } else {
                 Text(
                     text = "LOADING FRAME…",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 11.sp,
                     color = ExpTextMuted
                 )
@@ -631,7 +631,7 @@ private fun ExportPreviewWell(
                 Text(
                     text = "F${scrubIndex + 1}/$frameCount  •  $aspectLabel$extra",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = ExpTextPrimary,
@@ -660,7 +660,7 @@ private fun ExportPreviewWell(
                 ) {
                     Text(
                         text = if (wipeActive) "WIPE ON" else "WIPE",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (wipeActive) Color.Black else ExpSky
@@ -679,7 +679,7 @@ private fun ExportPreviewWell(
                 ) {
                     Text(
                         text = if (showOriginal && !wipeActive) "RAW ORIG" else "GRADED",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (showOriginal && !wipeActive) Color.Black else ExpEmerald
@@ -698,7 +698,7 @@ private fun ExportPreviewWell(
             ) {
                 Text(
                     text = "SCRUB",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
@@ -867,7 +867,7 @@ private fun VideoExportTab(
                     ) {
                         Text(
                             text = curve.label,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp,
                             color = if (selected) ExpTextPrimary else ExpTextMuted
@@ -1033,7 +1033,7 @@ private fun ExportStatusBlock(
             ) {
                 Text(
                     text = progress.statusText,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = ExpTextPrimary,
@@ -1045,7 +1045,7 @@ private fun ExportStatusBlock(
                 Text(
                     text = "${(progress.fraction * 100).toInt()}%",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = ExpVermilion,
@@ -1079,7 +1079,7 @@ private fun ExportStatusBlock(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "CANCEL EXPORT",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                     letterSpacing = 0.8.sp,
@@ -1106,7 +1106,7 @@ private fun ExportStatusBlock(
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = progress.statusText,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 12.sp,
                 color = ExpEmerald
             )
@@ -1146,7 +1146,7 @@ private fun PrimaryStudioButton(
         Spacer(modifier = Modifier.width(9.dp))
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontWeight = FontWeight.Bold,
             fontSize = 11.5.sp,
             letterSpacing = 0.7.sp,
@@ -1180,7 +1180,7 @@ private fun StudioSwitchRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.Bold,
                 fontSize = 10.sp,
                 letterSpacing = 0.6.sp,
@@ -1213,7 +1213,7 @@ private fun StudioSection(
     ) {
         Text(
             text = title,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontWeight = FontWeight.Bold,
             fontSize = 10.sp,
             letterSpacing = 0.9.sp,
@@ -1239,7 +1239,7 @@ private fun <T> ToggleRow(
     ) {
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontWeight = FontWeight.SemiBold,
             fontSize = 10.sp,
             letterSpacing = 0.6.sp,
@@ -1271,7 +1271,7 @@ private fun <T> ToggleRow(
                     Text(
                         text = display(opt),
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.sp,
                             color = if (isSelected) ExpTextPrimary else ExpTextMuted,
@@ -1301,7 +1301,7 @@ private fun StudioSlider(
         ) {
             Text(
                 text = label,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 10.sp,
                 letterSpacing = 0.6.sp,
@@ -1317,7 +1317,7 @@ private fun StudioSlider(
                 Text(
                     text = valueText,
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
                         color = ExpTextPrimary,

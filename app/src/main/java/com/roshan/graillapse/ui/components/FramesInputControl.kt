@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -31,7 +32,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -120,7 +120,7 @@ fun FramesControlRow(
             Text(
                 text = if (isInfinite) "∞ Unlimited" else "$targetShots shots ✎",
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = if (isInfinite) FSky else FText,
@@ -130,7 +130,7 @@ fun FramesControlRow(
             )
             Text(
                 text = if (isInfinite) "TAP TO SET COUNT" else "FRAMES • TAP TO TYPE",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 7.5.sp,
                 letterSpacing = 0.6.sp,
                 color = FMuted
@@ -157,7 +157,7 @@ fun FramesControlRow(
         ) {
             Text(
                 text = "∞",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 14.sp,
                 color = if (isInfinite) Color(0xFF07111A) else FText
@@ -227,7 +227,7 @@ fun DirectFramesInputDialog(
             ) {
                 Text(
                     text = "TARGET FRAMES",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     letterSpacing = 0.8.sp,
@@ -235,7 +235,7 @@ fun DirectFramesInputDialog(
                 )
                 Text(
                     text = "1–9999 OR ∞",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.5.sp,
                     color = FMuted
                 )
@@ -250,14 +250,14 @@ fun DirectFramesInputDialog(
                 placeholder = {
                     Text(
                         text = "Enter frames (e.g. 1200)",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 13.sp,
                         color = FMuted
                     )
                 },
                 singleLine = true,
                 textStyle = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp,
                     color = FText,
@@ -293,7 +293,7 @@ fun DirectFramesInputDialog(
                         "Tap ∞ below for continuous shooting"
                     },
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (parsed != null) FEmerald else FMuted,
@@ -319,7 +319,7 @@ fun DirectFramesInputDialog(
                 ) {
                     Text(
                         text = "∞ INF",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
                         color = FSky
@@ -342,7 +342,7 @@ fun DirectFramesInputDialog(
                         Text(
                             text = preset.toString(),
                             style = TextStyle(
-                                fontFamily = FontFamily.Monospace,
+                                fontFamily = GeistMono,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
                                 color = if (selected) FText else FMuted,
@@ -370,7 +370,7 @@ fun DirectFramesInputDialog(
                 ) {
                     Text(
                         text = "CANCEL",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.5.sp,
                         color = FMuted
@@ -392,7 +392,7 @@ fun DirectFramesInputDialog(
                 ) {
                     Text(
                         text = if (parsed != null) "SET $parsed F" else "SET FRAMES",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.5.sp,
                         color = Color.White

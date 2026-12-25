@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -28,7 +29,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,7 +64,7 @@ fun TapToPreviewCenterPill(
         PulseDot(color = PvVermilion, active = true, size = 8.dp)
         Text(
             text = "TAP TO PREVIEW",
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontWeight = FontWeight.Bold,
             fontSize = 10.5.sp,
             letterSpacing = 0.7.sp,
@@ -73,7 +73,7 @@ fun TapToPreviewCenterPill(
         Text(
             text = "$shutterLabel  •  ISO $iso",
             style = TextStyle(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = PvMuted,
@@ -153,7 +153,7 @@ private fun ExposureCountdownText(
             "Capturing test preview • NOT SAVED"
         },
         style = TextStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 10.5.sp,
             color = Color.White.copy(alpha = 0.85f),
             fontFeatureSettings = "tnum"
@@ -177,7 +177,7 @@ private fun ExposureRemainingText(
     OdometerText(
         text = String.format(Locale.US, "%.1fs", (totalExposureMs - elapsedMs) / 1000f),
         style = TextStyle(
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             color = Color.White

@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -41,7 +42,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,7 +123,7 @@ fun SessionsLibraryScreen(
                 Column {
                     Text(
                         text = "SESSIONS LIBRARY",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         letterSpacing = 0.8.sp,
@@ -131,7 +131,7 @@ fun SessionsLibraryScreen(
                     )
                     Text(
                         text = "ISOLATED SHOOT ARCHIVE",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         letterSpacing = 0.6.sp,
                         color = LibTextMuted
@@ -149,7 +149,7 @@ fun SessionsLibraryScreen(
                 Text(
                     text = "${sessions.size} SAVED",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.6.sp,
@@ -288,7 +288,7 @@ private fun SessionCard(
                 } else {
                     Text(
                         text = session.presetId.shortTag,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
                         color = LibTextMuted
@@ -324,7 +324,7 @@ private fun SessionCard(
                     ) {
                         Text(
                             text = session.presetId.name,
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = LibTextPrimary
@@ -333,7 +333,7 @@ private fun SessionCard(
                     Text(
                         text = dateStr,
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 10.sp,
                             color = LibTextMuted,
                             fontFeatureSettings = "tnum"
@@ -344,7 +344,7 @@ private fun SessionCard(
                 Text(
                     text = "${session.frameCount}F  •  ${String.format(Locale.US, "%.1fs", session.estimated60FpsDurationSec)} @60  •  ${String.format(Locale.US, "%.1fs", session.estimated30FpsDurationSec)} @30",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 11.sp,
                         color = LibTextMuted,
                         fontFeatureSettings = "tnum"
@@ -397,7 +397,7 @@ private fun SessionCard(
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = "RESUME",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                     letterSpacing = 0.6.sp,
@@ -426,7 +426,7 @@ private fun SessionCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "EXPORT STUDIO",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                     letterSpacing = 0.6.sp,

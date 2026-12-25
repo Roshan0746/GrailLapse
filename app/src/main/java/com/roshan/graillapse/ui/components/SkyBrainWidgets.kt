@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -40,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,7 +106,7 @@ fun SkyBrainHubCard(
             Column {
                 Text(
                     text = "SKY BRAIN  •  ${snapshot.locationLabel}",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.5.sp,
                     letterSpacing = 0.8.sp,
@@ -120,7 +120,7 @@ fun SkyBrainHubCard(
                     Text(
                         text = snapshot.sunElevText,
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 21.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = SbText,
@@ -130,7 +130,7 @@ fun SkyBrainHubCard(
                     Text(
                         text = String.format(Locale.US, "%.2f EV/min", snapshot.phase.evRatePerMin),
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = SbSky,
@@ -159,7 +159,7 @@ fun SkyBrainHubCard(
                     ) {
                         Text(
                             text = if (isRefreshingLoc) "LOC…" else "↻ LOC",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
                             color = if (isRefreshingLoc) SbAmber else SbSky
@@ -175,7 +175,7 @@ fun SkyBrainHubCard(
                 ) {
                     Text(
                         text = snapshot.phase.label,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.5.sp,
                         color = SbText
@@ -274,7 +274,7 @@ fun SkyBrainHubCard(
         ) {
             Text(
                 text = snapshot.darkSummary,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 9.5.sp,
                 color = SbMuted,
                 maxLines = 1,
@@ -284,7 +284,7 @@ fun SkyBrainHubCard(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "TIMELINE ›",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.Bold,
                 fontSize = 9.5.sp,
                 color = SbSky
@@ -310,7 +310,7 @@ private fun SbInfoTile(
     ) {
         Text(
             text = k,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 8.5.sp,
             letterSpacing = 0.5.sp,
             color = SbMuted
@@ -319,7 +319,7 @@ private fun SbInfoTile(
         Text(
             text = v,
             style = TextStyle(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = vColor,
@@ -392,7 +392,7 @@ fun CameraSkyPhasePill(
             Text(
                 text = "${snapshot.nextEvent.name.uppercase()} IN ${snapshot.countdownShort}",
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = SbText,
@@ -427,7 +427,7 @@ fun CameraSkyPhasePill(
                 ) {
                     Text(
                         text = "NEXT SKY EVENT",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.sp,
                         letterSpacing = 0.6.sp,
@@ -436,7 +436,7 @@ fun CameraSkyPhasePill(
                     Text(
                         text = "auto-hide ${secLeft}s",
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 9.sp,
                             color = SbMuted,
                             fontFeatureSettings = "tnum"
@@ -456,7 +456,7 @@ fun CameraSkyPhasePill(
                 Text(
                     text = "In ${snapshot.countdownShort} • Sun ${snapshot.sunElevText} • ☾ ${snapshot.moonIllumPct.roundToInt()}%",
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 9.sp,
                         color = SbMuted,
                         fontFeatureSettings = "tnum"
@@ -470,7 +470,7 @@ fun CameraSkyPhasePill(
                 ) {
                     Text(
                         text = if (inBlueWindow) "FG: AUTO NOW" else "FG: ARMED (-2°..-6°)",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 8.5.sp,
                         color = if (inBlueWindow) SbSky else SbEmerald
@@ -488,7 +488,7 @@ fun CameraSkyPhasePill(
                     ) {
                         Text(
                             text = "FULL ›",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontWeight = FontWeight.Bold,
                             fontSize = 8.5.sp,
                             color = SbText

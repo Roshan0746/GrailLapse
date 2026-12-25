@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,7 +73,7 @@ fun CrashReportScreen(
                 )
                 Text(
                     text = "CRASH LOG CAPTURED",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     color = Color(0xFFF5F5F7)
@@ -81,7 +81,7 @@ fun CrashReportScreen(
             }
             Text(
                 text = "v6.3.1",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 10.sp,
                 color = Color(0xFF838892)
             )
@@ -105,7 +105,7 @@ fun CrashReportScreen(
         ) {
             Text(
                 text = report,
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 10.5.sp,
                 lineHeight = 15.sp,
                 color = Color(0xFFF5F5F7)
@@ -130,7 +130,7 @@ fun CrashReportScreen(
             ) {
                 Text(
                     text = if (copied) "COPIED ✓" else "COPY LOG",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     color = Color.White
@@ -148,7 +148,7 @@ fun CrashReportScreen(
             ) {
                 Text(
                     text = "CLEAR & OPEN",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
                     color = Color(0xFFF5F5F7)
@@ -168,7 +168,7 @@ fun CrashReportScreen(
         ) {
             Text(
                 text = "KEEP LOG & OPEN APP",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
                 color = Color(0xFF838892)

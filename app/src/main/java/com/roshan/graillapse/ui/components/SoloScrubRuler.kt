@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -31,7 +32,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -95,7 +95,7 @@ fun SoloScrubRuler(
             Text(
                 text = label,
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 8.5.sp,
                     lineHeight = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -108,7 +108,7 @@ fun SoloScrubRuler(
             Text(
                 text = values[clampedIndex],
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = if (isSoloActive) 14.sp else 12.sp,
                     lineHeight = 16.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -179,7 +179,7 @@ fun SoloScrubRuler(
                     Text(
                         text = text,
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = if (isCenter) 11.5.sp else 9.sp,
                             lineHeight = 14.sp,
                             fontWeight = if (isCenter) FontWeight.ExtraBold else FontWeight.Medium,

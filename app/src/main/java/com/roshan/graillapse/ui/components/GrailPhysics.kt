@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -48,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -283,7 +283,7 @@ fun <T> SpringSegmentedTabs(
                         }
                         Text(
                             text = labelFor(item),
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontWeight = FontWeight.Bold,
                             fontSize = 10.5.sp,
                             letterSpacing = 0.6.sp,

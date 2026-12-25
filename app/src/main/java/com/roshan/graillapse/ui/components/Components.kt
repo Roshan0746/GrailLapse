@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import android.graphics.SurfaceTexture
 import android.view.TextureView
 import androidx.compose.foundation.Canvas
@@ -30,7 +31,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -208,7 +208,7 @@ private fun DialMetric(label: String, value: String, valueColor: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontWeight = FontWeight.SemiBold,
             fontSize = 9.sp,
             letterSpacing = 0.8.sp,
@@ -218,7 +218,7 @@ private fun DialMetric(label: String, value: String, valueColor: Color) {
         Text(
             text = value,
             style = TextStyle(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
                 color = valueColor,
@@ -242,13 +242,13 @@ fun FocusSlider(
         ) {
             Text(
                 text = "MANUAL FOCUS",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 10.sp,
                 color = HardwareMutedText
             )
             Text(
                 text = if (focusDiopters <= 0.02f) "∞ INFINITY LOCK" else String.format("%.2f D", focusDiopters),
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontWeight = FontWeight.Bold,
                 fontSize = 10.sp,
                 color = if (focusDiopters <= 0.02f) GrailColors.Green else HardwareTextPrimary
@@ -296,7 +296,7 @@ fun MiniLumaGraph(
                 )
                 Text(
                     text = "LUMA (TRIMMED Y)",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.6.sp,
@@ -315,7 +315,7 @@ fun MiniLumaGraph(
                 )
                 Text(
                     text = "EV RAMP",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.6.sp,

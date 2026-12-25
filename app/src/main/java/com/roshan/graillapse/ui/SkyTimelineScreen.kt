@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -44,7 +45,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -155,7 +155,7 @@ private fun TimelineHeader(
             Column {
                 Text(
                     text = "SKY TIMELINE",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     letterSpacing = 0.8.sp,
@@ -163,7 +163,7 @@ private fun TimelineHeader(
                 )
                 Text(
                     text = "$locationLabel  •  OFFLINE EPHEMERIS",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.5.sp,
                     color = TlTextMuted
                 )
@@ -185,7 +185,7 @@ private fun TimelineHeader(
                 ) {
                     Text(
                         text = if (isRefreshingLoc) "LOC…" else "↻ LOC",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.sp,
                         color = if (isRefreshingLoc) TlAmber else TlSky
@@ -201,7 +201,7 @@ private fun TimelineHeader(
             ) {
                 Text(
                     text = phaseLabel,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.5.sp,
                     color = TlTextPrimary
@@ -289,7 +289,7 @@ private fun HeroStatTile(
     ) {
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 9.sp,
             color = TlTextMuted,
             letterSpacing = 0.6.sp
@@ -298,7 +298,7 @@ private fun HeroStatTile(
         Text(
             text = value,
             style = TextStyle(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = valueColor,
@@ -461,7 +461,7 @@ private fun TimelineSpineRow(
             modifier = Modifier.width(60.dp),
             textAlign = TextAlign.End,
             style = TextStyle(
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isNow || isNext) TlTextPrimary else TlTextMuted,
@@ -550,7 +550,7 @@ private fun TimelineSpineRow(
                 Text(
                     text = tag,
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isNow) Color.White else if (isNext) Color(0xFFE0F2FE) else TlTextMuted,

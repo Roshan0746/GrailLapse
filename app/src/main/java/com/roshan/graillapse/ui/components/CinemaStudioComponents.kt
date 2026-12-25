@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import com.roshan.graillapse.ui.theme.GeistMono
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -51,7 +52,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -123,7 +123,7 @@ fun KeyframeDeflickerCurveEditor(
                 Column {
                     Text(
                         text = "KEYFRAME DEFLICKER CURVE",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = CsTextPrimary
@@ -156,7 +156,7 @@ fun KeyframeDeflickerCurveEditor(
                         )
                         Text(
                             text = "RESET",
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = GeistMono,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = CsTextMuted
@@ -322,7 +322,7 @@ fun KeyframeDeflickerCurveEditor(
                 val valEv = activePoints.getOrNull(i)?.evOffset ?: 0f
                 Text(
                     text = "$label ${String.format(Locale.US, "%+.2f EV", valEv)}",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.5.sp,
                     color = if (abs(valEv) > 0.02f) CsAmber else CsTextMuted
                 )
@@ -387,7 +387,7 @@ fun CubeLutSelectorCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (active) lutName!! else "3D .CUBE LUT",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = CsTextPrimary,
@@ -433,7 +433,7 @@ fun CubeLutSelectorCard(
                 ) {
                     Text(
                         text = if (active) "SWAP" else "IMPORT",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (active) CsSky else CsTextPrimary
@@ -454,13 +454,13 @@ fun CubeLutSelectorCard(
                 ) {
                     Text(
                         text = "LUT INTENSITY",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 9.5.sp,
                         color = CsTextMuted
                     )
                     Text(
                         text = "${(lutStrength * 100f).toInt()}%",
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = GeistMono,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = CsSky
@@ -521,14 +521,14 @@ private fun EstimatorPill(label: String, value: String, accent: Color = CsTextPr
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = label,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 8.5.sp,
             letterSpacing = 0.6.sp,
             color = CsTextMuted
         )
         Text(
             text = value,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = GeistMono,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Bold,
             color = accent
@@ -606,7 +606,7 @@ fun ExportQueueBanner(
                 )
                 Text(
                     text = "EXPORT QUEUE • ${state.completedCount}/${state.items.size} DONE",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = CsTextPrimary
@@ -624,7 +624,7 @@ fun ExportQueueBanner(
             ) {
                 Text(
                     text = if (state.isProcessing) "STOP" else "CLEAR",
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = GeistMono,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (state.isProcessing) CsVermilion else CsTextMuted
@@ -635,7 +635,7 @@ fun ExportQueueBanner(
         if (active != null) {
             Text(
                 text = "${active.session.name} — ${active.statusText}",
-                fontFamily = FontFamily.Monospace,
+                fontFamily = GeistMono,
                 fontSize = 10.sp,
                 color = CsSky,
                 maxLines = 1,
