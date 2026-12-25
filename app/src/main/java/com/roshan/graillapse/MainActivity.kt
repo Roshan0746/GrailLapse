@@ -48,6 +48,7 @@ import com.roshan.graillapse.camera.Camera2Controller
 import com.roshan.graillapse.camera.CameraLensInfo
 import com.roshan.graillapse.camera.CapabilityProbe
 import com.roshan.graillapse.camera.MeterZone
+import com.roshan.graillapse.engine.AppSettingsStore
 import com.roshan.graillapse.engine.CaptureFsmState
 import com.roshan.graillapse.engine.ExportProgress
 import com.roshan.graillapse.engine.ExportSettings
@@ -82,6 +83,7 @@ import com.roshan.graillapse.ui.ExportStudioScreen
 import com.roshan.graillapse.ui.LaunchHubScreen
 import com.roshan.graillapse.ui.RemoteConnectScreen
 import com.roshan.graillapse.ui.SessionsLibraryScreen
+import com.roshan.graillapse.ui.SettingsScreen
 import com.roshan.graillapse.ui.SkyTimelineScreen
 import com.roshan.graillapse.ui.SplashScreen
 import com.roshan.graillapse.ui.theme.AstroRedLightWrapper
@@ -106,6 +108,7 @@ private sealed interface ScreenRoute {
     data object RemoteConnect : ScreenRoute
     data object Library : ScreenRoute
     data object SkyTimeline : ScreenRoute
+    data object Settings : ScreenRoute
     data class ExportStudio(val session: SessionSummary) : ScreenRoute
 }
 
@@ -259,6 +262,12 @@ private fun GrailLapseRoot(
     val appPrefs = remember(activity) {
         activity.getSharedPreferences("graillapse_ui", android.content.Context.MODE_PRIVATE)
     }
+    val appSettingsStore = remember(activity) { AppSettingsStore(activity) }
+    var appSettings by remember { mutableStateOf(appSettingsStore.load()) }
+    LaunchedEffect(appSettings.horizonCalibrationDeg, appSettings.tripodBumpSensitivity) {
+        horizonSensor.calibrationOffsetDeg = appSettings.horizonCalibrationDeg
+        horizonSensor.bumpThresholdDeg = appSettings.bumpThresholdDeg
+    }
     var astroRedMode by remember { mutableStateOf(appPrefs.getBoolean("astro_red_mode", false)) }
     val toggleAstroRedMode: () -> Unit = {
         astroRedMode = !astroRedMode
@@ -383,6 +392,7 @@ private fun GrailLapseRoot(
             is ScreenRoute.Setup -> route = ScreenRoute.Hub
             is ScreenRoute.Library -> route = ScreenRoute.Hub
             is ScreenRoute.SkyTimeline -> route = ScreenRoute.Hub
+            is ScreenRoute.Settings -> route = ScreenRoute.Hub
             is ScreenRoute.ActiveCapture -> {
                 runtimeState = runtimeState.copy(statusMessage = "Use STOP & SAVE (tap twice) to end shoot")
             }
@@ -987,7 +997,8 @@ private fun GrailLapseRoot(
                     onQuickExportRecent = { latest ->
                         exportProgress = ExportProgress()
                         route = ScreenRoute.ExportStudio(latest)
-                    }
+                    },
+                    onOpenSettings = { route = ScreenRoute.Settings }
                 )
             }
 
@@ -1172,6 +1183,50 @@ private fun GrailLapseRoot(
                     snapshot = skySnapshot,
                     isRefreshingLoc = isRefreshingLoc,
                     onRefreshLocation = { requestOrRefreshLocation() },
+                    onBack = { route = ScreenRoute.Hub }
+                )
+            }
+
+            is ScreenRoute.Settings -> {
+                SettingsScreen(
+                    settings = appSettings,
+                    uiSkin = uiSkin,
+                    astroRedMode = astroRedMode,
+                    freeStorageMb = sessionStore.freeStorageMb(),
+                    onUpdateSettings = { updated ->
+                        appSettings = updated
+                        appSettingsStore.save(updated)
+                        horizonSensor.bumpThresholdDeg = updated.bumpThresholdDeg
+                        horizonSensor.calibrationOffsetDeg = updated.horizonCalibrationDeg
+                        exportSettings = exportSettings.copy(
+                            fps = updated.defaultExportFps,
+                            codec = updated.defaultExportCodec,
+                            resolution = updated.defaultExportRes,
+                            deflickerStrength = updated.defaultDeflickerStrength,
+                            adaptiveMotionBlur = updated.defaultAdaptiveBlur
+                        )
+                    },
+                    onSelectSkin = { uiSkin = it },
+                    onToggleAstroRedMode = toggleAstroRedMode,
+                    onCalibrateHorizon = { horizonSensor.calibrateZero() },
+                    onResetHorizon = { horizonSensor.resetCalibration() },
+                    onClearCache = {
+                        scope.launch(Dispatchers.IO) {
+                            runCatching {
+                                activity.cacheDir.listFiles()?.forEach { file ->
+                                    if (file.isFile && (file.name.startsWith("graillapse_") || file.extension.equals("mp4", true))) {
+                                        file.delete()
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onResetAllSettings = {
+                        val fresh = appSettingsStore.reset()
+                        appSettings = fresh
+                        horizonSensor.resetCalibration()
+                        horizonSensor.bumpThresholdDeg = fresh.bumpThresholdDeg
+                    },
                     onBack = { route = ScreenRoute.Hub }
                 )
             }

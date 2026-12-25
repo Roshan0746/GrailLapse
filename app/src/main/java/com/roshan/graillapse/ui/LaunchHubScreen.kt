@@ -23,6 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +87,7 @@ fun LaunchHubScreen(
     onResumeIncomplete: (SessionSummary) -> Unit = {},
     onExportIncomplete: (SessionSummary) -> Unit = {},
     onDismissIncomplete: (SessionSummary) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onQuickExportRecent: (SessionSummary) -> Unit
 ) {
     var entered by remember { mutableStateOf(false) }
@@ -116,7 +120,8 @@ fun LaunchHubScreen(
                 projectCount = sessions.size,
                 freeGbText = freeGbText,
                 astroRedMode = astroRedMode,
-                onToggleAstroRedMode = onToggleAstroRedMode
+                onToggleAstroRedMode = onToggleAstroRedMode,
+                onOpenSettings = onOpenSettings
             )
 
             if (incompleteSession != null) {
@@ -168,7 +173,13 @@ fun LaunchHubScreen(
 }
 
 @Composable
-private fun HubHeader(projectCount: Int, freeGbText: String, astroRedMode: Boolean, onToggleAstroRedMode: () -> Unit) {
+private fun HubHeader(
+    projectCount: Int,
+    freeGbText: String,
+    astroRedMode: Boolean,
+    onToggleAstroRedMode: () -> Unit,
+    onOpenSettings: () -> Unit = {}
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -242,20 +253,18 @@ private fun HubHeader(projectCount: Int, freeGbText: String, astroRedMode: Boole
             }
             Box(
                 modifier = Modifier
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(HubWell)
-                    .border(1.dp, HubBorder, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .border(1.dp, HubBorderActive, CircleShape)
+                    .bouncyClick(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "v6.3.1",
-                    style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = HubTextPrimary,
-                        fontFeatureSettings = "tnum"
-                    )
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Settings",
+                    tint = HubTextPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
