@@ -41,13 +41,13 @@ object PresetLibrary {
         LapsePreset(
             id = LapsePresetId.ASTRO,
             name = "ASTRO",
-            fieldGuide = "Locked long exposure for Milky Way & stars — use a solid tripod.",
-            intervalMs = 12_000L,
+            fieldGuide = "Pinpoint Milky Way stars (15s cap — zero star-trail blur). Use tripod.",
+            intervalMs = 18_000L,
             targetShots = 300,
             rampDirection = RampDirection.NONE,
-            startExposureNs = 10_000_000_000L, // 10s (clamped to sensor max)
+            startExposureNs = 8_000_000_000L, // 8s pinpoint star baseline
             minExposureNs = 1_000_000_000L,
-            maxExposureNs = 30_000_000_000L,
+            maxExposureNs = 15_000_000_000L, // 15s hard cap to avoid star trailing
             baseIso = 800,
             maxIso = 3200,
             targetLuma = 58f,

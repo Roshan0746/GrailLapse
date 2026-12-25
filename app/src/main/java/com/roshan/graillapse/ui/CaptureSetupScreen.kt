@@ -1,5 +1,7 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.components.PresetStudioSheet
+
 import com.roshan.graillapse.ui.components.EvCoordinatedHint
 import com.roshan.graillapse.ui.components.FocusCoordinatedHint
 import com.roshan.graillapse.ui.components.IntervalTrafficBanner
@@ -1495,37 +1497,38 @@ fun CaptureSetupScreen(
                 )
             }
 
-            // Center Segmented Preset + Battery Well
+            // Prominent Vermilion PRESET Studio Button (impossible to miss in Portrait & Landscape!)
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xFF17181B))
-                    .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(999.dp))
-                    .bouncyClick(pressedScale = 0.94f) { presetsOpen = !presetsOpen }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .background(Color(0x2EE53924))
+                    .border(1.2.dp, Color(0xB8E53924), RoundedCornerShape(999.dp))
+                    .bouncyClick(pressedScale = 0.93f) { presetsOpen = !presetsOpen }
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (thermalWarn) Color(0xFFF59E0B) else Color(0xFF22C55E))
+                )
                 Text(
-                    text = selectedPreset.name.uppercase(Locale.US),
+                    text = "PRESET: ${selectedPreset.name.uppercase(Locale.US)} ▾",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.4.sp,
                     color = Color.White,
                     maxLines = 1
-                )
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(if (thermalWarn) Color(0xFFF59E0B) else if (afAutoMode) Color(0xFF38BDF8) else Color(0xFF22C55E))
                 )
                 Text(
                     text = "${batteryPct}%",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 9.5.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White.copy(alpha = 0.65f)
+                    color = Color.White.copy(alpha = 0.72f)
                 )
             }
 
@@ -1731,7 +1734,31 @@ fun CaptureSetupScreen(
                 scaleIn(initialScale = 0.92f, animationSpec = spring(dampingRatio = 0.60f, stiffness = 500f)),
             exit = fadeOut(tween(100)) + scaleOut(targetScale = 0.94f)
         ) {
-            presetsSheet(Modifier.fillMaxWidth())
+            PresetStudioSheet(
+                selectedPreset = selectedPreset,
+                currentConfig = config,
+                maxHeightDp = if (isLandscape) (configuration.screenHeightDp - 64).coerceAtLeast(240) else 470,
+                onApplyBuiltIn = { p -> onSelectPreset(p) },
+                onApplyCustom = { cp ->
+                    onUpdateConfig(
+                        config.copy(
+                            intervalMs = cp.intervalMs,
+                            targetShots = cp.targetShots,
+                            startExposureNs = cp.startExposureNs,
+                            maxExposureNs = cp.maxExposureNs,
+                            baseIso = cp.baseIso,
+                            maxIso = cp.maxIso,
+                            wbKelvin = cp.wbKelvin,
+                            focusDistanceDiopters = cp.focusDistanceDiopters,
+                            rampDirection = cp.rampDirection,
+                            targetLuma = cp.targetLuma
+                        )
+                    )
+                    if (cp.wbKelvin in 2800..8000) onSetWhiteBalance(cp.wbKelvin)
+                },
+                onClose = { presetsOpen = false },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         // 6. FULL-SCREEN TEST PREVIEW (NO SAVE — REAL CAPTURED SHOT + 1x-3x ZOOM!)
