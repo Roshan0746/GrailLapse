@@ -1,5 +1,6 @@
 package com.roshan.graillapse.studio
 
+import com.roshan.graillapse.engine.DeflickerKeyframe
 import com.roshan.graillapse.engine.FrameMeta
 import kotlin.math.abs
 import kotlin.math.exp
@@ -18,18 +19,41 @@ import kotlin.math.log2
  *   Crushes isolated single-frame spikes (headlights, flashes) via rolling median, then fits
  *   a smooth Gaussian reference luminance curve and computes per-frame micro-exposure EV
  *   compensation (±0.85 EV clamped) for the OpenGL ES 3.0 export shader.
+ *
+ * Pass 3 (Optional User Keyframe Curve):
+ *   Applies smoothstep-interpolated EV trim offsets from draggable keyframes.
  */
 object DeflickerAnalyzer {
+
+    fun evaluateKeyframeCurve(keyframes: List<DeflickerKeyframe>, normalizedPos: Float): Float {
+        if (keyframes.isEmpty()) return 0f
+        val sorted = keyframes.sortedBy { it.position }
+        val p = normalizedPos.coerceIn(0f, 1f)
+        if (p <= sorted.first().position) return sorted.first().evOffset
+        if (p >= sorted.last().position) return sorted.last().evOffset
+        for (i in 0 until sorted.lastIndex) {
+            val a = sorted[i]
+            val b = sorted[i + 1]
+            if (p in a.position..b.position) {
+                val span = (b.position - a.position).coerceAtLeast(1e-4f)
+                val t = ((p - a.position) / span).coerceIn(0f, 1f)
+                val s = t * t * (3f - 2f * t)
+                return a.evOffset + (b.evOffset - a.evOffset) * s
+            }
+        }
+        return 0f
+    }
 
     fun computeEvCorrections(
         telemetry: List<FrameMeta>,
         frameCount: Int,
-        strength: Float
+        strength: Float,
+        keyframes: List<DeflickerKeyframe> = emptyList()
     ): FloatArray {
         val corrections = FloatArray(frameCount)
-        if (frameCount <= 2 || telemetry.isEmpty() || strength <= 0.01f) {
-            return corrections
-        }
+        if (frameCount <= 0) return corrections
+
+        if (frameCount > 2 && telemetry.isNotEmpty() && strength > 0.01f) {
 
         // Build per-frame measured luma and realized camera EV
         val logLuma = FloatArray(frameCount)
@@ -112,6 +136,17 @@ object DeflickerAnalyzer {
             val localWeight = if (isStepBoundary) (clampedStrength * 1.08f).coerceAtMost(1f) else clampedStrength
             val deltaEv = (finalTargetLogLuma[i] - logLuma[i]).coerceIn(-0.95f, 0.95f)
             corrections[i] = (deltaEv * localWeight).coerceIn(-0.85f, 0.85f)
+        }
+        }
+
+        // Pass 3: Apply smooth user keyframe curve offsets (LRTimelapse-style manual polish)
+        if (keyframes.isNotEmpty()) {
+            val denom = (frameCount - 1).coerceAtLeast(1).toFloat()
+            for (i in 0 until frameCount) {
+                val normPos = i / denom
+                val kfOffset = evaluateKeyframeCurve(keyframes, normPos)
+                corrections[i] = (corrections[i] + kfOffset).coerceIn(-1.5f, 1.5f)
+            }
         }
 
         return corrections

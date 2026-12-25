@@ -14,8 +14,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -65,6 +71,7 @@ import com.roshan.graillapse.engine.SolarEphemeris
 import com.roshan.graillapse.engine.TentRemoteServer
 import com.roshan.graillapse.engine.ThermalGuard
 import com.roshan.graillapse.engine.ZeroDriftScheduler
+import com.roshan.graillapse.studio.ExportQueueManager
 import com.roshan.graillapse.studio.StarTrailProcessor
 import com.roshan.graillapse.studio.VideoExporter60
 import com.roshan.graillapse.ui.ActiveCaptureScreen
@@ -310,6 +317,32 @@ private fun GrailLapseRoot(
     var exportSettings by remember { mutableStateOf(ExportSettings()) }
     var exportProgress by remember { mutableStateOf(ExportProgress()) }
     var exportJob by remember { mutableStateOf<Job?>(null) }
+    val exportQueueState by ExportQueueManager.state.collectAsState()
+
+    val lutPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    val lutDir = File(activity.filesDir, "luts").apply { mkdirs() }
+                    val displayName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')
+                        ?.takeIf { it.isNotBlank() } ?: "custom_lut.cube"
+                    val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                    val destFile = File(lutDir, if (safeName.endsWith(".cube", true)) safeName else "$safeName.cube")
+                    activity.contentResolver.openInputStream(uri)?.use { input ->
+                        destFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    withContext(Dispatchers.Main) {
+                        exportSettings = exportSettings.copy(
+                            lutPath = destFile.absolutePath,
+                            lutName = destFile.nameWithoutExtension
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     var captureJob by remember { mutableStateOf<Job?>(null) }
     var activeRampEngine by remember { mutableStateOf<HolyGrailRampEngine?>(null) }
@@ -569,6 +602,22 @@ private fun GrailLapseRoot(
                         highClipPct = frame.highClipPct,
                         lowClipPct = frame.lowClipPct
                     )
+                    // Smooth Day-to-Night Kelvin White Balance ramp driven by solar elevation
+                    val appliedWbKelvin = if (runConfig.autoWbRamp) {
+                        val targetK = SolarEphemeris.recommendedWbKelvin(skySnapshot.sunElevationDeg)
+                        val curK = runtimeState.currentWbKelvin.takeIf { it in 2500..9000 } ?: targetK
+                        val nextK = when {
+                            targetK > curK + 25 -> curK + 25
+                            targetK < curK - 25 -> curK - 25
+                            else -> targetK
+                        }
+                        if (nextK != runtimeState.currentWbKelvin) {
+                            cameraController.setWhiteBalanceKelvin(nextK)
+                        }
+                        nextK
+                    } else {
+                        runConfig.wbKelvin
+                    }
                     shotsTaken += 1
                     shotIndex += 1
                     if (updated.isSpikeFrame) {
@@ -841,7 +890,28 @@ private fun GrailLapseRoot(
     AstroRedLightWrapper(enabled = astroRedMode) {
     AnimatedContent(
         targetState = route,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
+        transitionSpec = {
+            val forward = when {
+                initialState is ScreenRoute.Splash -> true
+                targetState is ScreenRoute.Hub -> false
+                initialState is ScreenRoute.Hub -> true
+                initialState is ScreenRoute.Library && targetState is ScreenRoute.ExportStudio -> true
+                initialState is ScreenRoute.ExportStudio && targetState is ScreenRoute.Library -> false
+                else -> true
+            }
+            val enterSlide = if (forward) {
+                slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 10 }
+            } else {
+                slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 10 }
+            }
+            val exitSlide = if (forward) {
+                slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 12 }
+            } else {
+                slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 12 }
+            }
+            (enterSlide + fadeIn(tween(280, easing = FastOutSlowInEasing)) + scaleIn(tween(300, easing = FastOutSlowInEasing), initialScale = 0.97f)) togetherWith
+                (exitSlide + fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.985f))
+        },
         label = "screenTransition"
     ) { current ->
         val crashText = pendingCrashReport
@@ -1109,6 +1179,9 @@ private fun GrailLapseRoot(
             is ScreenRoute.Library -> {
                 SessionsLibraryScreen(
                     sessions = sessions,
+                    queueState = exportQueueState,
+                    onCancelQueue = { ExportQueueManager.cancelAll() },
+                    onClearQueue = { ExportQueueManager.clearFinished() },
                     onBack = { route = ScreenRoute.Setup },
                     onExportSession = { summary ->
                         exportProgress = ExportProgress()
@@ -1186,6 +1259,19 @@ private fun GrailLapseRoot(
                                 onProgress = { p -> exportProgress = p }
                             )
                         }
+                    },
+                    onPickLut = {
+                        runCatching { lutPickerLauncher.launch(arrayOf("*/*")) }
+                    },
+                    onAddToQueue = { isStarTrail ->
+                        ExportQueueManager.enqueue(
+                            context = activity,
+                            store = sessionStore,
+                            session = current.session,
+                            settings = exportSettings,
+                            isStarTrail = isStarTrail
+                        )
+                        route = ScreenRoute.Library
                     },
                     onCancelExport = {
                         exportJob?.cancel()

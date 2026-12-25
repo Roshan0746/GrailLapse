@@ -44,6 +44,8 @@ class GlRendererPipeline(
     private var texCurrent: Int = 0
     private var texTrailA: Int = 0
     private var texTrailB: Int = 0
+    private var texLut3d: Int = 0
+    private var hasLut3d: Boolean = false
     private var fboTrailA: Int = 0
     private var fboTrailB: Int = 0
     private var useAAsPrev: Boolean = true
@@ -128,8 +130,51 @@ class GlRendererPipeline(
         texCurrent = createTexture(outputWidth, outputHeight, allocate = false)
         texTrailA = createTexture(outputWidth, outputHeight, allocate = true)
         texTrailB = createTexture(outputWidth, outputHeight, allocate = true)
+        texLut3d = createLut3dPlaceholder()
         fboTrailA = createFbo(texTrailA)
         fboTrailB = createFbo(texTrailB)
+    }
+
+    fun loadLut(lutData: CubeLutData?) {
+        if (lutData == null || lutData.size < 2) {
+            hasLut3d = false
+            return
+        }
+        lutData.rgbaBytes.position(0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, texLut3d)
+        GLES30.glTexImage3D(
+            GLES30.GL_TEXTURE_3D,
+            0,
+            GLES30.GL_RGBA,
+            lutData.size,
+            lutData.size,
+            lutData.size,
+            0,
+            GLES30.GL_RGBA,
+            GLES30.GL_UNSIGNED_BYTE,
+            lutData.rgbaBytes
+        )
+        hasLut3d = true
+    }
+
+    private fun createLut3dPlaceholder(): Int {
+        val ids = IntArray(1)
+        GLES30.glGenTextures(1, ids, 0)
+        val id = ids[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, id)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE)
+        val identity = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()).apply {
+            put(0.toByte()); put(0.toByte()); put(0.toByte()); put(0xFF.toByte()); position(0)
+        }
+        GLES30.glTexImage3D(
+            GLES30.GL_TEXTURE_3D, 0, GLES30.GL_RGBA, 1, 1, 1, 0,
+            GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, identity
+        )
+        return id
     }
 
     fun renderFrame(
@@ -139,7 +184,8 @@ class GlRendererPipeline(
         normalizedProgress: Float,
         presentationTimeNs: Long,
         stabOffsetX: Float = 0f,
-        stabOffsetY: Float = 0f
+        stabOffsetY: Float = 0f,
+        trailWeightOverride: Float? = null
     ) {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texCurrent)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
@@ -152,7 +198,8 @@ class GlRendererPipeline(
         val targetFbo = if (useAAsPrev) fboTrailB else fboTrailA
         val targetTex = if (useAAsPrev) texTrailB else texTrailA
 
-        val trailWeight = if (!hasTrailSeed) 0f else settings.motionBlurTrail.coerceIn(0f, 0.92f)
+        val requestedTrail = trailWeightOverride ?: settings.motionBlurTrail
+        val trailWeight = if (!hasTrailSeed) 0f else requestedTrail.coerceIn(0f, 0.92f)
         hasTrailSeed = true
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, targetFbo)
@@ -174,7 +221,7 @@ class GlRendererPipeline(
         GLES30.glBindVertexArray(quadVao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
-        // Step 2: Color grade, deflicker gain, wind-shake stabilization, sharpen, vignette, aspect crop
+        // Step 2: Color grade, deflicker gain, wind-shake stabilization, sharpen, vignette, 3D LUT, aspect crop
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, outputWidth, outputHeight)
         GLES30.glUseProgram(gradeProgram)
@@ -182,6 +229,12 @@ class GlRendererPipeline(
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, targetTex)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(gradeProgram, "uTex"), 0)
+
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, texLut3d)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(gradeProgram, "uLut"), 2)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(gradeProgram, "uUseLut"), if (hasLut3d && settings.lutStrength > 0.01f) 1 else 0)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(gradeProgram, "uLutStrength"), settings.lutStrength.coerceIn(0f, 1f))
 
         val totalGain = 2.0.pow((deflickerEv + settings.exposureTrimEv).toDouble()).toFloat()
         val cropScaleX: Float
@@ -221,7 +274,7 @@ class GlRendererPipeline(
     fun release() {
         runCatching {
             if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
-                GLES30.glDeleteTextures(3, intArrayOf(texCurrent, texTrailA, texTrailB), 0)
+                GLES30.glDeleteTextures(4, intArrayOf(texCurrent, texTrailA, texTrailB, texLut3d), 0)
                 GLES30.glDeleteFramebuffers(2, intArrayOf(fboTrailA, fboTrailB), 0)
                 GLES30.glDeleteBuffers(1, intArrayOf(quadVbo), 0)
                 GLES30.glDeleteVertexArrays(1, intArrayOf(quadVao), 0)
@@ -345,8 +398,12 @@ class GlRendererPipeline(
 
         private const val GRADE_FRAGMENT_SHADER = """#version 300 es
             precision mediump float;
+            precision mediump sampler3D;
             in vec2 vUv;
             uniform sampler2D uTex;
+            uniform sampler3D uLut;
+            uniform int uUseLut;
+            uniform float uLutStrength;
             uniform float uGain;
             uniform float uContrast;
             uniform float uWarmth;
@@ -374,6 +431,12 @@ class GlRendererPipeline(
                 c = (c - 0.5) * uContrast + 0.5;
                 c.r += uWarmth * 0.14;
                 c.b -= uWarmth * 0.14;
+                c = clamp(c, 0.0, 1.0);
+
+                if (uUseLut == 1) {
+                    vec3 lutColor = texture(uLut, c).rgb;
+                    c = mix(c, lutColor, uLutStrength);
+                }
 
                 if (uVignette > 0.01) {
                     float dist = distance(vUv, vec2(0.5, 0.5));

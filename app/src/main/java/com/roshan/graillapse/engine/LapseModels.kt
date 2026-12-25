@@ -127,7 +127,8 @@ data class SessionConfig(
     val evNudgeSteps: Int = 0, // 1 step = 1/3 EV
     val nightEvBias: Float = 0.7f, // Dual-EV bright night target (-1.5..+1.5 EV)
     val sunEvBias: Float = -0.7f,  // Dual-EV highlight-safe sunrise/day target (-1.5..+1.5 EV)
-    val fgMode: DualZoneFgMode = DualZoneFgMode.OFF
+    val fgMode: DualZoneFgMode = DualZoneFgMode.OFF,
+    val autoWbRamp: Boolean = false // Solar elevation driven smooth Kelvin WB ramp
 )
 
 data class ResumeCheckpoint(
@@ -147,6 +148,11 @@ data class FrameMeta(
     val iso: Int,
     val luma: Float,
     val evShift: Float
+)
+
+data class DeflickerKeyframe(
+    val position: Float, // 0f..1f normalized timeline position
+    val evOffset: Float  // -1.2f..+1.2f EV trim offset
 )
 
 data class RuntimeState(
@@ -174,6 +180,7 @@ data class RuntimeState(
     val isoHistory: List<Float> = emptyList(),
     val outliersRejected: Int = 0,
     val predictiveEvRate: Float = 0f,
+    val currentWbKelvin: Int = 0,
     val fgShotsCaptured: Int = 0,
     val fgGuardNote: String = "",
     val latestFramePath: String = "",
@@ -203,7 +210,9 @@ data class ExportSettings(
     val codec: ExportCodec = ExportCodec.H264,
     val bitrateMbps: Int = 28,
     val deflickerStrength: Float = 0.70f,
+    val deflickerKeyframes: List<DeflickerKeyframe> = emptyList(),
     val motionBlurTrail: Float = 0.45f,
+    val adaptiveMotionBlur: Boolean = true,    // Scale ND blur weight dynamically with speed-ramp velocity
     val softwareNdLinearBlend: Boolean = true, // Gamma-linearized GPU Software ND-Filter blend
     val stabilizeWindShake: Boolean = false,   // Tripod Wind-Shake Micro-Stabilizer pass
     val starTrailLightenBlend: Boolean = false,
@@ -218,6 +227,10 @@ data class ExportSettings(
     val sharpen: Float = 0.18f,
     val vignette: Float = 0.12f,
     val kenBurnsZoom: Float = 0.0f, // 0..0.15 smooth zoom across clip
+    // 3D .cube LUT import
+    val lutPath: String? = null,
+    val lutName: String? = null,
+    val lutStrength: Float = 0.85f,
     // Dual-Zone FG Blend (Video Tab)
     val dualZoneFgBlend: Boolean = false,
     val dualZoneHorizon: Float = 0.66f, // 0.35..0.85 normalized Y split from top

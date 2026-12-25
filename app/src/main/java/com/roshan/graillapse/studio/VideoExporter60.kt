@@ -79,7 +79,8 @@ object VideoExporter60 {
         val deflickerEvs = DeflickerAnalyzer.computeEvCorrections(
             telemetry = telemetry,
             frameCount = frames.size,
-            strength = settings.deflickerStrength
+            strength = settings.deflickerStrength,
+            keyframes = settings.deflickerKeyframes
         )
 
         val outputCount = frames.size
@@ -126,6 +127,10 @@ object VideoExporter60 {
 
             muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             gl = GlRendererPipeline(inputSurface, outW, outH)
+            val lutData = settings.lutPath?.let { CubeLutParser.parseFile(it) }
+            if (lutData != null) {
+                gl.loadLut(lutData)
+            }
 
             val bufferInfo = MediaCodec.BufferInfo()
             val frameDurationNs = 1_000_000_000L / settings.fps.coerceAtLeast(1)
@@ -247,6 +252,13 @@ object VideoExporter60 {
 
                 val ptsNs = i * frameDurationNs
                 val progressFrac = if (outputCount > 1) i.toFloat() / (outputCount - 1) else 0f
+                val localVelocity = if (i > 0) kotlin.math.abs(frameMap[i] - frameMap[i - 1]) else 1f
+                val adaptiveTrail = if (settings.adaptiveMotionBlur && settings.motionBlurTrail > 0.01f) {
+                    val scale = (0.72f + (localVelocity.coerceIn(0.4f, 2.5f) - 1f) * 0.28f).coerceIn(0.55f, 1.35f)
+                    (settings.motionBlurTrail * scale).coerceIn(0f, 0.92f)
+                } else {
+                    null
+                }
                 gl.renderFrame(
                     bitmap = renderBmp,
                     deflickerEv = deflickerEvs.getOrElse(srcIdx) { 0f },
@@ -254,7 +266,8 @@ object VideoExporter60 {
                     normalizedProgress = progressFrac,
                     presentationTimeNs = ptsNs,
                     stabOffsetX = lastStabOffset.first,
-                    stabOffsetY = lastStabOffset.second
+                    stabOffsetY = lastStabOffset.second,
+                    trailWeightOverride = adaptiveTrail
                 )
                 drainEncoder(endOfStream = false)
 

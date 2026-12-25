@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,16 +79,21 @@ import com.roshan.graillapse.engine.ExportSettings
 import com.roshan.graillapse.engine.SessionSummary
 import com.roshan.graillapse.engine.SpeedRampType
 import com.roshan.graillapse.engine.StarTrailMode
+import com.roshan.graillapse.studio.DeflickerAnalyzer
 import com.roshan.graillapse.studio.FrameStreamDecoder
+import com.roshan.graillapse.ui.components.CubeLutSelectorCard
 import com.roshan.graillapse.ui.components.GuideBanner
+import com.roshan.graillapse.ui.components.KeyframeDeflickerCurveEditor
 import com.roshan.graillapse.ui.components.PhysicsProgressBar
 import com.roshan.graillapse.ui.components.PhysicsSwitch
 import com.roshan.graillapse.ui.components.SpringSegmentedTabs
 import com.roshan.graillapse.ui.components.bouncyClick
+import com.roshan.graillapse.ui.components.grailStaggeredEntrance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private val ExpChassis = Color(0xFF0E0F11)
@@ -122,11 +129,14 @@ fun ExportStudioScreen(
     onStartExport: () -> Unit,
     onStartStarTrailVideo: () -> Unit = onStartExport,
     onSaveStarTrailJpg: () -> Unit = {},
+    onPickLut: () -> Unit = {},
+    onAddToQueue: (isStarTrail: Boolean) -> Unit = {},
     onCancelExport: () -> Unit,
     onBack: () -> Unit
 ) {
     var activeTab by remember { mutableStateOf(ExportStudioTab.VIDEO) }
     var scrubIndex by remember(frameFiles.size) { mutableIntStateOf(0) }
+    var showOriginalPreview by remember { mutableStateOf(false) }
     val previewFile = frameFiles.getOrNull(scrubIndex.coerceIn(0, (frameFiles.size - 1).coerceAtLeast(0)))
 
     val previewBitmap = produceState<ImageBitmap?>(initialValue = null, key1 = previewFile?.absolutePath) {
@@ -145,6 +155,11 @@ fun ExportStudioScreen(
         String.format(Locale.US, "%.1fs @ %.1f×", sec, settings.starSpeedMult)
     }
 
+    val normScrub = if (frameFiles.size > 1) scrubIndex.toFloat() / (frameFiles.size - 1).toFloat() else 0f
+    val kfEvAtScrub = if (activeTab == ExportStudioTab.VIDEO) {
+        DeflickerAnalyzer.evaluateKeyframeCurve(settings.deflickerKeyframes, normScrub)
+    } else 0f
+
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val previewWellContent: @Composable () -> Unit = {
         ExportPreviewWell(
@@ -157,6 +172,11 @@ fun ExportStudioScreen(
                 (activeTab == ExportStudioTab.STAR_TRAIL && settings.starSoftFgMask)
             ) settings.dualZoneHorizon else null,
             modeTag = if (activeTab == ExportStudioTab.STAR_TRAIL) settings.starTrailMode.label else null,
+            exposureEv = settings.exposureTrimEv + kfEvAtScrub,
+            contrast = settings.contrast,
+            warmth = settings.warmth,
+            showOriginal = showOriginalPreview,
+            onToggleOriginal = { showOriginalPreview = !showOriginalPreview },
             onScrubChange = { scrubIndex = it }
         )
     }
@@ -221,6 +241,7 @@ fun ExportStudioScreen(
                 VideoExportTab(
                     settings = settings,
                     fgFrameCount = fgFrameCount,
+                    onPickLut = onPickLut,
                     onUpdateSettings = onUpdateSettings
                 )
             } else {
@@ -241,14 +262,24 @@ fun ExportStudioScreen(
         if (!exportProgress.running) {
             val enabled = frameFiles.isNotEmpty()
             if (activeTab == ExportStudioTab.VIDEO) {
-                PrimaryStudioButton(
-                    icon = Icons.Default.MovieCreation,
-                    label = "EXPORT ${settings.fps}FPS ${settings.resolution.label} VIDEO",
-                    enabled = enabled,
-                    bgColor = ExpVermilion,
-                    borderColor = Color.Transparent,
-                    onClick = onStartExport
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryStudioButton(
+                        icon = Icons.Default.MovieCreation,
+                        label = "EXPORT ${settings.fps}FPS ${settings.resolution.label} VIDEO",
+                        enabled = enabled,
+                        bgColor = ExpVermilion,
+                        borderColor = Color.Transparent,
+                        onClick = onStartExport
+                    )
+                    PrimaryStudioButton(
+                        icon = Icons.Default.AutoAwesome,
+                        label = "ADD TO BACKGROUND EXPORT QUEUE",
+                        enabled = enabled,
+                        bgColor = ExpWell,
+                        borderColor = ExpBorderActive,
+                        onClick = { onAddToQueue(false) }
+                    )
+                }
             } else if (settings.starTrailMode == StarTrailMode.CLEAN_PLATE) {
                 PrimaryStudioButton(
                     icon = Icons.Default.AutoAwesome,
@@ -447,11 +478,39 @@ private fun ExportPreviewWell(
     aspectLabel: String,
     horizonNorm: Float?,
     modeTag: String?,
+    exposureEv: Float = 0f,
+    contrast: Float = 1f,
+    warmth: Float = 0f,
+    showOriginal: Boolean = false,
+    onToggleOriginal: () -> Unit = {},
     onScrubChange: (Int) -> Unit
 ) {
+    val gradeFilter = remember(exposureEv, contrast, warmth, showOriginal) {
+        if (showOriginal) {
+            null
+        } else {
+            val gain = 2.0.pow(exposureEv.toDouble()).toFloat().coerceIn(0.35f, 2.8f)
+            val c = contrast.coerceIn(0.6f, 1.6f)
+            val t = (-0.5f * c + 0.5f) * 255f
+            val warmR = (warmth * 36f)
+            val warmB = (-warmth * 36f)
+            ColorFilter.colorMatrix(
+                ColorMatrix(
+                    floatArrayOf(
+                        gain * c, 0f, 0f, 0f, t + warmR,
+                        0f, gain * c, 0f, 0f, t,
+                        0f, 0f, gain * c, 0f, t + warmB,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+            )
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .grailStaggeredEntrance(index = 0)
             .clip(RoundedCornerShape(24.dp))
             .background(ExpWell)
             .border(1.dp, ExpBorder, RoundedCornerShape(24.dp))
@@ -472,6 +531,7 @@ private fun ExportPreviewWell(
                     bitmap = previewBitmap,
                     contentDescription = "Frame preview",
                     contentScale = ContentScale.Fit,
+                    colorFilter = gradeFilter,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -531,6 +591,26 @@ private fun ExportPreviewWell(
                     )
                 )
             }
+
+            // Interactive Before/After Grade toggle pill
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (showOriginal) Color(0xD9F59E0B) else Color(0xC80E0F11))
+                    .border(1.dp, if (showOriginal) Color(0xFFF59E0B) else ExpBorderActive, RoundedCornerShape(999.dp))
+                    .bouncyClick(onClick = onToggleOriginal)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = if (showOriginal) "RAW ORIG" else "GRADED",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (showOriginal) Color.Black else ExpEmerald
+                )
+            }
         }
 
         if (frameCount > 1) {
@@ -569,6 +649,7 @@ private fun ExportPreviewWell(
 private fun VideoExportTab(
     settings: ExportSettings,
     fgFrameCount: Int,
+    onPickLut: () -> Unit = {},
     onUpdateSettings: (ExportSettings) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -587,6 +668,21 @@ private fun VideoExportTab(
             }
         }
 
+        // Interactive LRTimelapse-style Keyframe Deflicker Curve
+        KeyframeDeflickerCurveEditor(
+            keyframes = settings.deflickerKeyframes,
+            onKeyframesChange = { onUpdateSettings(settings.copy(deflickerKeyframes = it)) }
+        )
+
+        // 3D .cube LUT Import & Intensity
+        CubeLutSelectorCard(
+            lutName = settings.lutName,
+            lutStrength = settings.lutStrength,
+            onPickLut = onPickLut,
+            onClearLut = { onUpdateSettings(settings.copy(lutPath = null, lutName = null)) },
+            onStrengthChange = { onUpdateSettings(settings.copy(lutStrength = it)) }
+        )
+
         StudioSection("DEFLICKER, STABILIZER & SOFTWARE ND") {
             StudioSlider(
                 label = "2-PASS HOLY GRAIL DEFLICKER",
@@ -595,6 +691,14 @@ private fun VideoExportTab(
                 value = settings.deflickerStrength,
                 range = 0f..1f,
                 onValueChange = { onUpdateSettings(settings.copy(deflickerStrength = it)) }
+            )
+            StudioSwitchRow(
+                title = "ADAPTIVE MOTION BLUR",
+                subtitle = "Scales silky ND blur strength automatically during fast speed-ramp sections.",
+                checked = settings.adaptiveMotionBlur,
+                enabled = true,
+                accentColor = ExpSky,
+                onCheckedChange = { onUpdateSettings(settings.copy(adaptiveMotionBlur = it)) }
             )
             StudioSwitchRow(
                 title = "WIND-SHAKE MICRO-STABILIZER",

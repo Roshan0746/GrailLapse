@@ -47,6 +47,7 @@ import com.roshan.graillapse.ui.components.SkyBrainHubCard
 import com.roshan.graillapse.ui.components.GrailPhysics
 import com.roshan.graillapse.ui.components.PulseDot
 import com.roshan.graillapse.ui.components.bouncyClick
+import com.roshan.graillapse.ui.components.grailAmbientShimmer
 import com.roshan.graillapse.ui.components.weightedCardClick
 import java.util.Locale
 

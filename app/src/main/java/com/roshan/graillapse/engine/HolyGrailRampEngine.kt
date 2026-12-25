@@ -275,12 +275,22 @@ class HolyGrailRampEngine(
             confirmCounter = 1
         }
 
+        // 4.5. CLOUD / WEATHER-AWARE DAMPING
+        // If measured brightness swings rapidly faster than expected solar rate in broad daylight/golden hour,
+        // wait extra confirmation frames before ramping so passing clouds don't cause exposure pumping.
+        val isRapidVsSolar = abs(skyEvPerMin) <= 0.16f && absErr in 0.20f..0.90f
+        val extraCloudConfirm = if (isRapidVsSolar && !shiftAccepted) 2 else 0
+
         // 5. 4-GEAR ADAPTIVE STEPPING
         val neededConfirm = when {
             shiftAccepted || absErr >= 1.20f -> 1
-            absErr >= 0.70f -> 2
+            absErr >= 0.70f -> 2 + extraCloudConfirm.coerceAtMost(1)
             abs(skyEvPerMin) >= 0.18f && (desiredSign * alignedFeedForward > 0f) -> 2
-            else -> requiredConfirmFrames
+            else -> requiredConfirmFrames + extraCloudConfirm
+        }
+
+        if (confirmCounter < neededConfirm && extraCloudConfirm > 0 && confirmCounter >= 2) {
+            return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift, autoBrainTag = "CLOUD HOLD")
         }
 
         if (confirmCounter >= neededConfirm) {

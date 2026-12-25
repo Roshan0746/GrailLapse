@@ -69,6 +69,9 @@ private val LibEmerald = Color(0xFF22C55E)
 @Composable
 fun SessionsLibraryScreen(
     sessions: List<SessionSummary>,
+    queueState: ExportQueueState = ExportQueueState(),
+    onCancelQueue: () -> Unit = {},
+    onClearQueue: () -> Unit = {},
     onBack: () -> Unit,
     onExportSession: (SessionSummary) -> Unit,
     onResumeSession: (SessionSummary) -> Unit,
@@ -147,6 +150,19 @@ fun SessionsLibraryScreen(
                     )
                 )
             }
+        }
+
+        AnimatedVisibility(
+            visible = queueState.items.isNotEmpty(),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            ExportQueueBanner(
+                state = queueState,
+                onCancelAll = onCancelQueue,
+                onClearFinished = onClearQueue,
+                modifier = Modifier.padding(top = 12.dp)
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))

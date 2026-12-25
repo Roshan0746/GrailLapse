@@ -880,10 +880,10 @@ fun CaptureSetupScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            listOf(0 to "AWB", 3200 to "3200K", 4500 to "4500K", 5600 to "5600K", 6500 to "6500K").forEach { (k, lbl) ->
-                                val active = config.wbKelvin == k
+                            listOf(0 to "AWB", 3200 to "3200K", 4500 to "4500K", 5600 to "5600K").forEach { (k, lbl) ->
+                                val active = !config.autoWbRamp && config.wbKelvin == k
                                 GlassPill(
                                     text = lbl,
                                     active = active,
@@ -891,11 +891,22 @@ fun CaptureSetupScreen(
                                     heightDp = 26,
                                     modifier = Modifier.weight(1f),
                                     onClick = {
-                                        onUpdateConfig(config.copy(wbKelvin = k, awbLocked = k == 0))
+                                        onUpdateConfig(config.copy(wbKelvin = k, awbLocked = k == 0, autoWbRamp = false))
                                         onSetWhiteBalance(k)
                                     }
                                 )
                             }
+                            GlassPill(
+                                text = "RAMP",
+                                active = config.autoWbRamp,
+                                accent = Color(0xFF38BDF8),
+                                heightDp = 26,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val next = !config.autoWbRamp
+                                    onUpdateConfig(config.copy(autoWbRamp = next, awbLocked = false))
+                                }
+                            )
                         }
                         WbCoordinatedHint(wbKelvin = config.wbKelvin)
                     }

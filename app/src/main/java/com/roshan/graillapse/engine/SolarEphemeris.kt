@@ -406,4 +406,37 @@ object SolarEphemeris {
         val h12 = if (h24 % 12 == 0) 12 else h24 % 12
         return String.format(Locale.US, "%d:%02d%s", h12, mm, ap)
     }
+
+    /**
+     * Smooth cinematic White Balance (Kelvin) curve driven by sun elevation angle.
+     * Prevents jarring AWB jumps while transitioning gracefully through
+     * Daylight (5600K) → Golden Hour (4700K) → Sunset (3600K) → Blue Hour (4400K) → Night (3900K).
+     */
+    fun recommendedWbKelvin(sunElevationDeg: Double): Int {
+        val stops = listOf(
+            -18.0 to 3800.0,
+            -12.0 to 4000.0,
+            -6.0 to 4500.0,
+            -3.0 to 4100.0,
+            0.0 to 3500.0,
+            3.0 to 4300.0,
+            6.0 to 5000.0,
+            15.0 to 5600.0
+        )
+        if (sunElevationDeg <= stops.first().first) return stops.first().second.roundToInt()
+        if (sunElevationDeg >= stops.last().first) return stops.last().second.roundToInt()
+        for (i in 0 until stops.lastIndex) {
+            val (e0, k0) = stops[i]
+            val (e1, k1) = stops[i + 1]
+            if (sunElevationDeg in e0..e1) {
+                val t = ((sunElevationDeg - e0) / (e1 - e0)).coerceIn(0.0, 1.0)
+                // Smoothstep interpolation for invisible frame-to-frame WB transitions
+                val s = t * t * (3.0 - 2.0 * t)
+                val kelvin = k0 + (k1 - k0) * s
+                // Quantize to 25K steps to avoid noisy Camera2 matrix churn
+                return ((kelvin / 25.0).roundToInt() * 25).coerceIn(2500, 9000)
+            }
+        }
+        return 5200
+    }
 }
