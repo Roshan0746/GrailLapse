@@ -492,6 +492,7 @@ fun CaptureSetupScreen(
     val curShutterSec = config.startExposureNs / 1_000_000_000.0
     val isTrailing = curShutterSec > ruleMaxSec
 
+    val baseIntervalSec = (config.intervalMs / 1000.0).coerceAtLeast(0.5)
     val safeIntervalSec = computeSafeIntervalSec(config.intervalMs, config.startExposureNs)
     val totalShootMs = (safeIntervalSec * 1_000.0 * config.targetShots.coerceAtLeast(1)).toLong()
     val estShootMinutes = (totalShootMs / 60_000.0).roundToInt().coerceAtLeast(1)
