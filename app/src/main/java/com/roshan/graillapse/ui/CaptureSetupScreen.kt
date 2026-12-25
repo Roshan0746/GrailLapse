@@ -90,7 +90,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -281,6 +283,15 @@ fun CaptureSetupScreen(
     var loupeZoomLevel by remember { mutableStateOf(5) } // 5x or 10x
     var loupeBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var focusPeakingOn by remember { mutableStateOf(false) }
+    val horizonHaptic = LocalHapticFeedback.current
+    val isHorizonLevel = kotlin.math.abs(rollDegrees) <= 0.35f
+    var prevHorizonLevel by remember { mutableStateOf(false) }
+    LaunchedEffect(isHorizonLevel) {
+        if (isHorizonLevel && !prevHorizonLevel) {
+            runCatching { horizonHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        }
+        prevHorizonLevel = isHorizonLevel
+    }
     var starFocusSharpPct by remember { mutableIntStateOf(0) }
     var starFocusPeakPct by remember { mutableIntStateOf(0) }
     var starFocusFwhmPx by remember { mutableFloatStateOf(9.9f) }

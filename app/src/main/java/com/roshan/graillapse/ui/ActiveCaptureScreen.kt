@@ -50,6 +50,9 @@ import com.roshan.graillapse.engine.RuntimeState
 import com.roshan.graillapse.ui.components.ExposureDial
 import com.roshan.graillapse.ui.components.HolyGrailTelemetryDrawer
 import com.roshan.graillapse.ui.components.OledStealthOverlay
+import com.roshan.graillapse.ui.components.OdometerText
+import com.roshan.graillapse.ui.components.PhysicsProgressBar
+import com.roshan.graillapse.ui.components.PulseDot
 import com.roshan.graillapse.ui.components.bouncyClick
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -122,11 +125,10 @@ fun ActiveCaptureScreen(
                         CaptureFsmState.PRE_DELAY -> CapAmber
                         else -> CapEmerald
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(dotColor)
+                    PulseDot(
+                        color = dotColor,
+                        active = state.fsmState == CaptureFsmState.CAPTURING,
+                        size = 8.dp
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
@@ -177,15 +179,14 @@ fun ActiveCaptureScreen(
                 val targetStr = if (state.targetShots > 0) String.format(Locale.US, "%03d", state.targetShots) else "∞"
                 val shotStr = String.format(Locale.US, "%03d", state.shotsCaptured)
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
+                    OdometerText(
                         text = shotStr,
                         style = TextStyle(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,
                             fontSize = 68.sp,
                             letterSpacing = (-2).sp,
-                            color = CapTextPrimary,
-                            fontFeatureSettings = "tnum"
+                            color = CapTextPrimary
                         )
                     )
                     Text(
@@ -208,14 +209,11 @@ fun ActiveCaptureScreen(
                 } else {
                     ((state.shotsCaptured % 60) / 60f)
                 }
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp)),
+                PhysicsProgressBar(
+                    fraction = progress,
                     color = if (state.fsmState == CaptureFsmState.CAPTURING) CapVermilion else CapAmber,
-                    trackColor = CapActivePill
+                    trackColor = CapActivePill,
+                    height = 6.dp
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))

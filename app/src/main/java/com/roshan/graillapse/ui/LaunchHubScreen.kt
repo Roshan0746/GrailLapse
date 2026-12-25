@@ -44,7 +44,10 @@ import androidx.compose.ui.unit.sp
 import com.roshan.graillapse.engine.SessionSummary
 import com.roshan.graillapse.engine.SkySnapshot
 import com.roshan.graillapse.ui.components.SkyBrainHubCard
+import com.roshan.graillapse.ui.components.GrailPhysics
+import com.roshan.graillapse.ui.components.PulseDot
 import com.roshan.graillapse.ui.components.bouncyClick
+import com.roshan.graillapse.ui.components.weightedCardClick
 import java.util.Locale
 
 private val HubChassis = Color(0xFF0E0F11)
@@ -82,11 +85,10 @@ fun LaunchHubScreen(
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
 
-    val easeOut = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
-    val card1Alpha by animateFloatAsState(if (entered) 1f else 0f, tween(320, easing = easeOut), label = "c1a")
-    val card1Y by animateFloatAsState(if (entered) 0f else 22f, tween(380, easing = easeOut), label = "c1y")
-    val card2Alpha by animateFloatAsState(if (entered) 1f else 0f, tween(320, 60, easing = easeOut), label = "c2a")
-    val card2Y by animateFloatAsState(if (entered) 0f else 26f, tween(400, 60, easing = easeOut), label = "c2y")
+    val card1Alpha by animateFloatAsState(if (entered) 1f else 0f, GrailPhysics.weightedSpring(), label = "c1a")
+    val card1Y by animateFloatAsState(if (entered) 0f else 28f, GrailPhysics.weightedSpring(), label = "c1y")
+    val card2Alpha by animateFloatAsState(if (entered) 1f else 0f, tween(280, 60), label = "c2a")
+    val card2Y by animateFloatAsState(if (entered) 0f else 34f, GrailPhysics.weightedSpring(), label = "c2y")
 
     val freeGbText = String.format(Locale.US, "%.1f GB FREE", freeStorageMb / 1024f)
     val latest = sessions.firstOrNull()
@@ -240,7 +242,7 @@ private fun HubHeader(projectCount: Int, freeGbText: String, astroRedMode: Boole
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Text(
-                    text = "v5.5.1",
+                    text = "v5.6.0",
                     style = TextStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
@@ -270,7 +272,7 @@ private fun CaptureDeckCard(
             .clip(RoundedCornerShape(26.dp))
             .background(HubWell)
             .border(1.dp, HubBorder, RoundedCornerShape(26.dp))
-            .bouncyClick(onClick = onClick)
+            .weightedCardClick(onClick = onClick)
             .padding(20.dp)
     ) {
         Row(
@@ -302,12 +304,7 @@ private fun CaptureDeckCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(HubEmerald)
-                )
+                PulseDot(color = HubEmerald, active = true, size = 6.dp)
                 Text(
                     text = "LIVE AE",
                     fontFamily = FontFamily.Monospace,
@@ -354,7 +351,7 @@ private fun ProjectsDeckCard(
             .clip(RoundedCornerShape(26.dp))
             .background(HubWell)
             .border(1.dp, HubBorder, RoundedCornerShape(26.dp))
-            .bouncyClick(onClick = onClick)
+            .weightedCardClick(onClick = onClick)
             .padding(20.dp)
     ) {
         Row(

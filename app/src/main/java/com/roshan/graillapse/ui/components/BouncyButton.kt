@@ -1,7 +1,6 @@
 package com.roshan.graillapse.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -15,11 +14,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 
 /**
- * Tactile 120Hz spring-bounce click modifier for camera buttons, pills, and shutter controls.
+ * Machined 120Hz spring-detent click modifier (GPU graphicsLayer only, zero layout thrash).
  */
 fun Modifier.bouncyClick(
     enabled: Boolean = true,
-    pressedScale: Float = 0.94f,
+    pressedScale: Float = 0.935f,
     haptic: Boolean = true,
     onClick: () -> Unit
 ): Modifier = composed {
@@ -35,18 +34,12 @@ fun Modifier.bouncyClick(
 
     val scale by animateFloatAsState(
         targetValue = if (isPressed && enabled) pressedScale else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.48f,
-            stiffness = 520f
-        ),
+        animationSpec = GrailPhysics.detentSpring(),
         label = "bouncyScale"
     )
     val pressAlpha by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.88f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.85f,
-            stiffness = 700f
-        ),
+        targetValue = if (isPressed && enabled) 0.86f else 1f,
+        animationSpec = GrailPhysics.snapSpring(),
         label = "bouncyAlpha"
     )
 

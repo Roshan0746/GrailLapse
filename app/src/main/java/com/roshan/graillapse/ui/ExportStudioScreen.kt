@@ -75,6 +75,9 @@ import com.roshan.graillapse.engine.SpeedRampType
 import com.roshan.graillapse.engine.StarTrailMode
 import com.roshan.graillapse.studio.FrameStreamDecoder
 import com.roshan.graillapse.ui.components.GuideBanner
+import com.roshan.graillapse.ui.components.PhysicsProgressBar
+import com.roshan.graillapse.ui.components.PhysicsSwitch
+import com.roshan.graillapse.ui.components.SpringSegmentedTabs
 import com.roshan.graillapse.ui.components.bouncyClick
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -330,55 +333,13 @@ private fun ExportModeTabs(
     activeTab: ExportStudioTab,
     onSelect: (ExportStudioTab) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(999.dp))
-            .background(ExpWell)
-            .border(1.dp, ExpBorder, RoundedCornerShape(999.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        ExportStudioTab.entries.forEach { tab ->
-            val selected = tab == activeTab
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (selected) ExpActivePill else Color.Transparent)
-                    .border(
-                        1.dp,
-                        if (selected) ExpBorderActive else Color.Transparent,
-                        RoundedCornerShape(999.dp)
-                    )
-                    .bouncyClick { onSelect(tab) },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (selected) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(if (tab == ExportStudioTab.STAR_TRAIL) ExpSky else ExpVermilion)
-                        )
-                    }
-                    Text(
-                        text = tab.label,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.5.sp,
-                        letterSpacing = 0.6.sp,
-                        color = if (selected) ExpTextPrimary else ExpTextMuted
-                    )
-                }
-            }
-        }
-    }
+    SpringSegmentedTabs(
+        items = ExportStudioTab.entries,
+        selectedItem = activeTab,
+        labelFor = { it.label },
+        dotColorFor = { if (it == ExportStudioTab.STAR_TRAIL) ExpSky else ExpVermilion },
+        onSelect = onSelect
+    )
 }
 
 @Composable
@@ -819,14 +780,11 @@ private fun ExportStatusBlock(
                     )
                 )
             }
-            LinearProgressIndicator(
-                progress = { progress.fraction.coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(999.dp)),
+            PhysicsProgressBar(
+                fraction = progress.fraction.coerceIn(0f, 1f),
                 color = ExpVermilion,
-                trackColor = ExpActivePill
+                trackColor = ExpActivePill,
+                height = 6.dp
             )
             Row(
                 modifier = Modifier
@@ -959,17 +917,11 @@ private fun StudioSwitchRow(
             Text(text = subtitle, fontSize = 10.sp, color = ExpTextMuted)
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Switch(
+        PhysicsSwitch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = accentColor,
-                uncheckedThumbColor = ExpTextMuted,
-                uncheckedTrackColor = ExpActivePill,
-                uncheckedBorderColor = ExpBorder
-            )
+            accentColor = accentColor,
+            onCheckedChange = onCheckedChange
         )
     }
 }

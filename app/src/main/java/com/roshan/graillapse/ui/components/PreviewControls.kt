@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -38,7 +38,6 @@ private val PvVermilion = Color(0xFFD62218)
 
 /**
  * Conflict-free translucent center floating pill for instant zero-save test shots.
- * Caller hides it automatically when MF/Focus Loupe/Histo/Zebra/Peak or overlays are active.
  */
 @Composable
 fun TapToPreviewCenterPill(
@@ -52,17 +51,12 @@ fun TapToPreviewCenterPill(
             .clip(RoundedCornerShape(999.dp))
             .background(PvBg)
             .border(1.dp, PvBorder, RoundedCornerShape(999.dp))
-            .bouncyClick(pressedScale = 0.94f, onClick = onClick)
+            .bouncyClick(pressedScale = 0.93f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(PvVermilion)
-        )
+        PulseDot(color = PvVermilion, active = true, size = 8.dp)
         Text(
             text = "TAP TO PREVIEW",
             fontFamily = FontFamily.Monospace,
@@ -85,7 +79,7 @@ fun TapToPreviewCenterPill(
 }
 
 /**
- * Live long-exposure countdown ring shown while test preview shot is capturing.
+ * Live long-exposure countdown ring with spring-smoothed liquid progress.
  */
 @Composable
 fun TestExposureCountdown(
@@ -104,7 +98,12 @@ fun TestExposureCountdown(
         }
     }
 
-    val progress = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+    val rawProgress = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+    val smoothProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = GrailPhysics.floatFillSpring(),
+        label = "expCountdownRing"
+    )
     val showSeconds = totalMs >= 500L
 
     Column(
@@ -115,20 +114,19 @@ fun TestExposureCountdown(
         Box(contentAlignment = Alignment.Center) {
             if (showSeconds) {
                 CircularProgressIndicator(
-                    progress = { progress },
+                    progress = { smoothProgress },
                     color = accentColor,
                     trackColor = Color.White.copy(alpha = 0.16f),
                     strokeWidth = 3.dp,
                     modifier = Modifier.size(64.dp)
                 )
-                Text(
+                OdometerText(
                     text = String.format(Locale.US, "%.1fs", (totalMs - elapsedMs) / 1000f),
                     style = TextStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        fontFeatureSettings = "tnum"
+                        color = Color.White
                     )
                 )
             } else {

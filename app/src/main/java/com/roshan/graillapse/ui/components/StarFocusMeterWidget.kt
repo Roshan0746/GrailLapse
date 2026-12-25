@@ -1,5 +1,7 @@
 package com.roshan.graillapse.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -9,12 +11,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,9 +35,7 @@ private val SfText = Color(0xFFF5F5F7)
 private val SfMuted = Color(0xFF838892)
 
 /**
- * Star Focus Sharpness Meter HUD (v5.5.0).
- * Displays live FWHM pixel diameter + micro-contrast sharpness score + Peak-Hold bar
- * while in MF mode so infinity star focus locks tack-sharp without guesswork.
+ * Star Focus Sharpness Meter HUD (v5.6.0 — Spring Physics + PulseDot Lock).
  */
 @Composable
 fun StarFocusMeterHud(
@@ -47,7 +46,11 @@ fun StarFocusMeterHud(
     onResetPeak: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = if (tackSharp) SfEmerald else SfAmber
+    val accent by animateColorAsState(
+        targetValue = if (tackSharp) SfEmerald else SfAmber,
+        animationSpec = tween(180),
+        label = "sfAccent"
+    )
     Column(
         modifier = modifier
             .width(196.dp)
@@ -67,12 +70,7 @@ fun StarFocusMeterHud(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(accent)
-                )
+                PulseDot(color = accent, active = tackSharp, size = 6.dp)
                 Text(
                     text = if (tackSharp) "TACK SHARP" else "STAR FOCUS",
                     fontFamily = FontFamily.Monospace,
@@ -94,7 +92,7 @@ fun StarFocusMeterHud(
             )
         }
 
-        // Sharpness progress bar with Peak-Hold marker
+        // Sharpness progress bar with Peak-Hold marker and liquid spring fill
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -109,12 +107,11 @@ fun StarFocusMeterHud(
                     .clip(RoundedCornerShape(999.dp))
                     .background(SfEmerald.copy(alpha = 0.30f))
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth((sharpnessPct / 100f).coerceIn(0.02f, 1f))
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(accent)
+            PhysicsProgressBar(
+                fraction = (sharpnessPct / 100f).coerceIn(0.02f, 1f),
+                color = accent,
+                trackColor = Color.Transparent,
+                height = 5.dp
             )
         }
 
@@ -122,14 +119,13 @@ fun StarFocusMeterHud(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
+            OdometerText(
                 text = "NOW ${sharpnessPct}%",
                 style = TextStyle(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
-                    color = SfText,
-                    fontFeatureSettings = "tnum"
+                    color = SfText
                 )
             )
             Text(
