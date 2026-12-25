@@ -47,6 +47,7 @@ import com.roshan.graillapse.engine.ExportProgress
 import com.roshan.graillapse.engine.ExportSettings
 import com.roshan.graillapse.engine.DualZoneFgMode
 import com.roshan.graillapse.engine.ExposureFormat
+import com.roshan.graillapse.engine.FloatingHudService
 import com.roshan.graillapse.engine.FgFrameMeta
 import com.roshan.graillapse.engine.FrameMeta
 import com.roshan.graillapse.engine.HolyGrailRampEngine
@@ -207,6 +208,7 @@ class MainActivity : ComponentActivity() {
         horizonSensor.stop()
         thermalGuard.stop()
         LapseForegroundService.stop(this)
+        FloatingHudService.stop(this)
         tentRemoteServer.stop()
         cameraController.release()
         super.onDestroy()
@@ -252,6 +254,38 @@ private fun GrailLapseRoot(
     var sessions by remember { mutableStateOf(sessionStore.listSessions()) }
     var incompleteSession by remember { mutableStateOf(sessionStore.findLatestIncompleteSession()) }
     var skySnapshot by remember { mutableStateOf(SolarEphemeris.computeNow(activity)) }
+    var isRefreshingLoc by remember { mutableStateOf(false) }
+    var bubbleEnabled by remember { mutableStateOf(appPrefs.getBoolean("floating_bubble_enabled", false)) }
+
+    fun doRefreshSkyLocation() {
+        isRefreshingLoc = true
+        SolarEphemeris.refreshLocationAndCompute(activity) { updated, _ ->
+            skySnapshot = updated
+            isRefreshingLoc = false
+        }
+    }
+
+    val locPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) doRefreshSkyLocation() else isRefreshingLoc = false
+    }
+
+    fun requestOrRefreshLocation() {
+        if (SolarEphemeris.hasLocationPermission(activity)) {
+            doRefreshSkyLocation()
+        } else {
+            locPermLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
+
     LaunchedEffect(Unit) {
         while (true) {
             delay(60_000L)
@@ -307,6 +341,7 @@ private fun GrailLapseRoot(
                 captureJob?.cancel()
                 horizonSensor.clearTripodBaseline()
                 LapseForegroundService.stop(activity)
+                FloatingHudService.stop(activity)
                 sessions = sessionStore.listSessions()
                 route = ScreenRoute.Library
             }
@@ -337,14 +372,28 @@ private fun GrailLapseRoot(
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, route, isCapturingFlag, hasCameraPerm, selectedLens, lastSurfaceTexture) {
+    DisposableEffect(lifecycleOwner, route, isCapturingFlag, hasCameraPerm, selectedLens, lastSurfaceTexture, bubbleEnabled) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME &&
-                route is ScreenRoute.Setup &&
-                !isCapturingFlag &&
-                hasCameraPerm
-            ) {
-                reopenPreviewIfReady(lastSurfaceTexture, selectedLens)
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    FloatingHudService.stop(activity)
+                    if (route is ScreenRoute.Setup && !isCapturingFlag && hasCameraPerm) {
+                        reopenPreviewIfReady(lastSurfaceTexture, selectedLens)
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    // Keep captureJob + LapseForegroundService 100% alive for emergency calls/SMS.
+                    // Optionally surface draggable floating bubble if user enabled it.
+                    if (isCapturingFlag && bubbleEnabled && FloatingHudService.canDraw(activity)) {
+                        val tgt = if (runtimeState.targetShots > 0) "${runtimeState.targetShots}" else "∞"
+                        val sh = ExposureFormat.formatShutter(runtimeState.currentExposureNs)
+                        FloatingHudService.show(
+                            activity,
+                            "${runtimeState.shotsCaptured}/$tgt • $sh • ${runtimeState.batteryPercent}%"
+                        )
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -601,6 +650,10 @@ private fun GrailLapseRoot(
                         shutter = shutterStr,
                         iso = updated.iso
                     )
+                    if (bubbleEnabled && FloatingHudService.canDraw(activity)) {
+                        val tgtStr = if (runConfig.targetShots > 0) "${runConfig.targetShots}" else "∞"
+                        FloatingHudService.update(activity, "$shotsTaken/$tgtStr • $shutterStr • $bat%")
+                    }
 
                     runtimeState = runtimeState.copy(
                         fsmState = CaptureFsmState.CAPTURING,
@@ -661,6 +714,7 @@ private fun GrailLapseRoot(
                     sessionStore.writeManifest(runConfig, frameCount = count, completed = true)
                 }
                 LapseForegroundService.stop(activity)
+                FloatingHudService.stop(activity)
                 sessions = sessionStore.listSessions()
                 incompleteSession = sessionStore.findLatestIncompleteSession()
             }
@@ -696,6 +750,7 @@ private fun GrailLapseRoot(
                     captureJob?.cancel()
                     horizonSensor.clearTripodBaseline()
                     LapseForegroundService.stop(activity)
+                    FloatingHudService.stop(activity)
                     sessions = sessionStore.listSessions()
                     route = ScreenRoute.Library
                 }
@@ -785,6 +840,8 @@ private fun GrailLapseRoot(
                     },
                     remoteActive = remoteUrl != null,
                     skySnapshot = skySnapshot,
+                    isRefreshingLoc = isRefreshingLoc,
+                    onRefreshLocation = { requestOrRefreshLocation() },
                     onOpenSkyTimeline = {
                         skySnapshot = SolarEphemeris.computeNow(activity)
                         route = ScreenRoute.SkyTimeline
@@ -948,6 +1005,18 @@ private fun GrailLapseRoot(
                 ActiveCaptureScreen(
                     state = runtimeState,
                     remoteUrl = remoteUrl,
+                    bubbleEnabled = bubbleEnabled && FloatingHudService.canDraw(activity),
+                    onToggleBubble = {
+                        if (!FloatingHudService.canDraw(activity)) {
+                            bubbleEnabled = true
+                            appPrefs.edit().putBoolean("floating_bubble_enabled", true).apply()
+                            FloatingHudService.requestPermission(activity)
+                        } else {
+                            bubbleEnabled = !bubbleEnabled
+                            appPrefs.edit().putBoolean("floating_bubble_enabled", bubbleEnabled).apply()
+                            if (!bubbleEnabled) FloatingHudService.stop(activity)
+                        }
+                    },
                     onToggleRemote = {
                         remoteUrl = if (tentRemoteServer.isRunning) {
                             tentRemoteServer.stop()
@@ -975,6 +1044,7 @@ private fun GrailLapseRoot(
                         captureJob?.cancel()
                         horizonSensor.clearTripodBaseline()
                         LapseForegroundService.stop(activity)
+                        FloatingHudService.stop(activity)
                         sessions = sessionStore.listSessions()
                         route = ScreenRoute.Library
                     }
@@ -984,6 +1054,8 @@ private fun GrailLapseRoot(
             is ScreenRoute.SkyTimeline -> {
                 SkyTimelineScreen(
                     snapshot = skySnapshot,
+                    isRefreshingLoc = isRefreshingLoc,
+                    onRefreshLocation = { requestOrRefreshLocation() },
                     onBack = { route = ScreenRoute.Hub }
                 )
             }

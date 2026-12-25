@@ -17,7 +17,10 @@ import com.roshan.graillapse.engine.ExportSettings
 import com.roshan.graillapse.engine.FgFrameMeta
 import com.roshan.graillapse.engine.SessionStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -155,22 +158,45 @@ object VideoExporter60 {
                 blendBitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
             }
 
-            for (i in 0 until outputCount) {
-                if (i > 0 && i % 250 == 0) {
-                    System.gc()
-                }
-                coroutineContext.ensureActive()
-                val srcIdx = frameMap[i].roundToInt().coerceIn(0, frames.lastIndex)
-                if (srcIdx != lastDecodedIdx || lastBitmap == null) {
-                    lastBitmap?.recycle()
-                    lastBitmap = FrameStreamDecoder.decodeForTarget(frames[srcIdx], outW, outH)
-                    lastDecodedIdx = srcIdx
-                    val bmp = lastBitmap
-                    if (stabilizer != null && bmp != null) {
-                        lastStabOffset = stabilizer.estimateUvOffset(bmp)
+            data class DecodedSlot(val srcIdx: Int, val bitmap: Bitmap?)
+            val decodeChannel = Channel<DecodedSlot>(capacity = 4)
+
+            coroutineScope {
+                val producer = launch(Dispatchers.IO) {
+                    var prevSrc = -1
+                    try {
+                        for (j in 0 until outputCount) {
+                            coroutineContext.ensureActive()
+                            val idx = frameMap[j].roundToInt().coerceIn(0, frames.lastIndex)
+                            if (idx != prevSrc) {
+                                val bmp = FrameStreamDecoder.decodeForTarget(frames[idx], outW, outH)
+                                prevSrc = idx
+                                decodeChannel.send(DecodedSlot(idx, bmp))
+                            }
+                        }
+                    } finally {
+                        decodeChannel.close()
                     }
                 }
-                val rawSkyBmp = lastBitmap ?: continue
+
+                try {
+                    for (i in 0 until outputCount) {
+                        if (i > 0 && i % 250 == 0) {
+                            System.gc()
+                        }
+                        coroutineContext.ensureActive()
+                        val srcIdx = frameMap[i].roundToInt().coerceIn(0, frames.lastIndex)
+                        if (srcIdx != lastDecodedIdx || lastBitmap == null) {
+                            val slot = decodeChannel.receiveCatching().getOrNull() ?: break
+                            lastBitmap?.recycle()
+                            lastBitmap = slot.bitmap
+                            lastDecodedIdx = slot.srcIdx
+                            val bmp = lastBitmap
+                            if (stabilizer != null && bmp != null) {
+                                lastStabOffset = stabilizer.estimateUvOffset(bmp)
+                            }
+                        }
+                        val rawSkyBmp = lastBitmap ?: continue
 
                 var renderBmp = rawSkyBmp
                 if (useFgBlend && skyPixels != null && fgPixels != null && blendBitmap != null) {
@@ -216,17 +242,25 @@ object VideoExporter60 {
                 )
                 drainEncoder(endOfStream = false)
 
-                if (i % 3 == 0 || i == outputCount - 1) {
-                    val fgTag = if (useFgBlend) " +FG" else ""
-                    val stabTag = if (settings.stabilizeWindShake) " +STAB" else ""
-                    onProgress(
-                        ExportProgress(
-                            running = true,
-                            currentOutputFrame = i + 1,
-                            totalOutputFrames = outputCount,
-                            statusText = "Rendering ${settings.fps}fps ${settings.resolution.label}$fgTag$stabTag…"
-                        )
-                    )
+                        if (i % 3 == 0 || i == outputCount - 1) {
+                            val fgTag = if (useFgBlend) " +FG" else ""
+                            val stabTag = if (settings.stabilizeWindShake) " +STAB" else ""
+                            onProgress(
+                                ExportProgress(
+                                    running = true,
+                                    currentOutputFrame = i + 1,
+                                    totalOutputFrames = outputCount,
+                                    statusText = "Rendering ${settings.fps}fps ${settings.resolution.label}$fgTag$stabTag…"
+                                )
+                            )
+                        }
+                    }
+                } finally {
+                    producer.cancel()
+                    while (true) {
+                        val leftover = decodeChannel.tryReceive().getOrNull() ?: break
+                        runCatching { leftover.bitmap?.recycle() }
+                    }
                 }
             }
 

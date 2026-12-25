@@ -73,6 +73,8 @@ fun LaunchHubScreen(
     onOpenRemote: () -> Unit = {},
     remoteActive: Boolean = false,
     skySnapshot: SkySnapshot? = null,
+    isRefreshingLoc: Boolean = false,
+    onRefreshLocation: (() -> Unit)? = null,
     onOpenSkyTimeline: () -> Unit = {},
     astroRedMode: Boolean = false,
     onToggleAstroRedMode: () -> Unit = {},
@@ -127,6 +129,8 @@ fun LaunchHubScreen(
             if (skySnapshot != null) {
                 SkyBrainHubCard(
                     snapshot = skySnapshot,
+                    isRefreshingLoc = isRefreshingLoc,
+                    onRefreshLocation = onRefreshLocation,
                     onClick = onOpenSkyTimeline
                 )
             }
@@ -242,7 +246,7 @@ private fun HubHeader(projectCount: Int, freeGbText: String, astroRedMode: Boole
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Text(
-                    text = "v5.6.0",
+                    text = "v5.7.0",
                     style = TextStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,

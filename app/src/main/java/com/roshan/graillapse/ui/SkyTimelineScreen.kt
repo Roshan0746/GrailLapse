@@ -74,6 +74,8 @@ private val TlEmerald = Color(0xFF22C55E)
 @Composable
 fun SkyTimelineScreen(
     snapshot: SkySnapshot,
+    isRefreshingLoc: Boolean = false,
+    onRefreshLocation: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val pulseInf = rememberInfiniteTransition(label = "nowPulse")
@@ -98,6 +100,8 @@ fun SkyTimelineScreen(
         TimelineHeader(
             locationLabel = snapshot.locationLabel,
             phaseLabel = snapshot.phase.label,
+            isRefreshingLoc = isRefreshingLoc,
+            onRefreshLocation = onRefreshLocation,
             onBack = onBack
         )
 
@@ -119,6 +123,8 @@ fun SkyTimelineScreen(
 private fun TimelineHeader(
     locationLabel: String,
     phaseLabel: String,
+    isRefreshingLoc: Boolean,
+    onRefreshLocation: (() -> Unit)?,
     onBack: () -> Unit
 ) {
     Row(
@@ -164,20 +170,43 @@ private fun TimelineHeader(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(TlWell)
-                .border(1.dp, TlBorderActive, CircleShape)
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = phaseLabel,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                fontSize = 9.5.sp,
-                color = TlTextPrimary
-            )
+            if (onRefreshLocation != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(TlWell)
+                        .border(1.dp, if (isRefreshingLoc) TlAmber else TlSky.copy(alpha = 0.50f), CircleShape)
+                        .bouncyClick(pressedScale = 0.92f, onClick = onRefreshLocation)
+                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (isRefreshingLoc) "LOC…" else "↻ LOC",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp,
+                        color = if (isRefreshingLoc) TlAmber else TlSky
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(TlWell)
+                    .border(1.dp, TlBorderActive, CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = phaseLabel,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.5.sp,
+                    color = TlTextPrimary
+                )
+            }
         }
     }
 }

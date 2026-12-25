@@ -1,7 +1,17 @@
 package com.roshan.graillapse.engine
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.Looper
+import androidx.core.content.ContextCompat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -80,6 +90,82 @@ object SolarEphemeris {
     private const val DEFAULT_LAT = 19.1136
     private const val DEFAULT_LON = 72.8697
     private const val DEFAULT_LABEL = "MUMBAI"
+
+    fun hasLocationPermission(context: Context): Boolean {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
+    @SuppressLint("MissingPermission")
+    fun refreshLocationAndCompute(
+        context: Context,
+        onResult: (snapshot: SkySnapshot, gotFreshFix: Boolean) -> Unit
+    ) {
+        if (!hasLocationPermission(context)) {
+            onResult(computeNow(context), false)
+            return
+        }
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (lm == null) {
+            onResult(computeNow(context), false)
+            return
+        }
+        val provider = when {
+            runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
+                LocationManager.GPS_PROVIDER
+            runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) ->
+                LocationManager.NETWORK_PROVIDER
+            else -> null
+        }
+        if (provider == null) {
+            onResult(computeNow(context), false)
+            return
+        }
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        fun saveAndReply(loc: Location?) {
+            if (loc != null) {
+                val lbl = String.format(Locale.US, "%.2f°N %.1f°E", loc.latitude, loc.longitude)
+                prefs.edit()
+                    .putFloat(KEY_LAT, loc.latitude.toFloat())
+                    .putFloat(KEY_LON, loc.longitude.toFloat())
+                    .putString(KEY_LABEL, lbl)
+                    .apply()
+                onResult(computeNow(context), true)
+            } else {
+                onResult(computeNow(context), false)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val sig = CancellationSignal()
+            runCatching {
+                lm.getCurrentLocation(provider, sig, ContextCompat.getMainExecutor(context)) { loc ->
+                    saveAndReply(loc)
+                }
+            }.onFailure {
+                onResult(computeNow(context), false)
+            }
+        } else {
+            runCatching {
+                @Suppress("DEPRECATION")
+                lm.requestSingleUpdate(
+                    provider,
+                    object : LocationListener {
+                        override fun onLocationChanged(location: Location) {
+                            saveAndReply(location)
+                        }
+                        @Deprecated("Deprecated in Java")
+                        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                        override fun onProviderEnabled(provider: String) = Unit
+                        override fun onProviderDisabled(provider: String) = Unit
+                    },
+                    Looper.getMainLooper()
+                )
+            }.onFailure {
+                onResult(computeNow(context), false)
+            }
+        }
+    }
 
     fun computeNow(context: Context): SkySnapshot {
         val (lat, lon, label) = resolveCachedLocation(context)

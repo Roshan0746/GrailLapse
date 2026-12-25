@@ -70,6 +70,8 @@ private val SbVermilion = Color(0xFFD62218)
 fun SkyBrainHubCard(
     snapshot: SkySnapshot,
     onClick: () -> Unit,
+    isRefreshingLoc: Boolean = false,
+    onRefreshLocation: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val pulseInf = rememberInfiniteTransition(label = "hubNowPulse")
@@ -138,20 +140,47 @@ fun SkyBrainHubCard(
                     )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xB80E0F11))
-                    .border(1.dp, SbBorderActive, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 9.dp, vertical = 5.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = snapshot.phase.label,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 9.5.sp,
-                    color = SbText
-                )
+                if (onRefreshLocation != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xB80E0F11))
+                            .border(
+                                1.dp,
+                                if (isRefreshingLoc) SbAmber.copy(alpha = 0.65f) else SbSky.copy(alpha = 0.45f),
+                                RoundedCornerShape(999.dp)
+                            )
+                            .bouncyClick(pressedScale = 0.92f, onClick = onRefreshLocation)
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (isRefreshingLoc) "LOC…" else "↻ LOC",
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            color = if (isRefreshingLoc) SbAmber else SbSky
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xB80E0F11))
+                        .border(1.dp, SbBorderActive, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = snapshot.phase.label,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                        color = SbText
+                    )
+                }
             }
         }
 

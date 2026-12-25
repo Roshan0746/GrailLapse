@@ -74,6 +74,8 @@ private val CapSky = Color(0xFF38BDF8)
 fun ActiveCaptureScreen(
     state: RuntimeState,
     remoteUrl: String? = null,
+    bubbleEnabled: Boolean = false,
+    onToggleBubble: () -> Unit = {},
     onToggleRemote: () -> Unit = {},
     onNudgeEv: (Int) -> Unit,
     onTogglePause: () -> Unit,
@@ -381,7 +383,36 @@ fun ActiveCaptureScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (bubbleEnabled) CapSky.copy(alpha = 0.16f) else CapWell)
+                            .border(
+                                1.dp,
+                                if (bubbleEnabled) CapSky.copy(alpha = 0.55f) else CapBorder,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .bouncyClick(onClick = onToggleBubble)
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (bubbleEnabled) CapSky else CapTextMuted)
+                        )
+                        Text(
+                            text = if (bubbleEnabled) "BUBBLE" else "HUD",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (bubbleEnabled) CapSky else CapTextMuted
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
