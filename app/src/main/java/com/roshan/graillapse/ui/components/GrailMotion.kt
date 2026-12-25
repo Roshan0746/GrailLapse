@@ -1,5 +1,10 @@
 package com.roshan.graillapse.ui.components
 
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.animation.AnimatedContent
@@ -198,16 +203,47 @@ fun RollingNumberText(
  * Hardware-calibrated haptic feedback helpers for dials, toggles, and shutter actions.
  */
 object GrailHaptics {
+    private fun vibrator(context: Context): Vibrator? {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+        }.getOrNull()
+    }
+
+    private fun pulse(view: View, predefinedEffect: Int, fallbackMs: Long, fallbackAmp: Int, viewFlag: Int) {
+        val vib = vibrator(view.context)
+        if (vib != null && vib.hasVibrator()) {
+            val handled = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    vib.vibrate(VibrationEffect.createPredefined(predefinedEffect))
+                } else {
+                    vib.vibrate(VibrationEffect.createOneShot(fallbackMs, fallbackAmp))
+                }
+                true
+            }.getOrDefault(false)
+            if (handled) return
+        }
+        view.performHapticFeedback(viewFlag, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
+    }
+
     fun tick(view: View) {
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.EFFECT_TICK else 0
+        pulse(view, effect, fallbackMs = 12L, fallbackAmp = 85, viewFlag = HapticFeedbackConstants.CLOCK_TICK)
     }
 
     fun tap(view: View) {
-        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.EFFECT_CLICK else 0
+        pulse(view, effect, fallbackMs = 18L, fallbackAmp = 140, viewFlag = HapticFeedbackConstants.KEYBOARD_TAP)
     }
 
     fun confirm(view: View) {
-        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) VibrationEffect.EFFECT_HEAVY_CLICK else 0
+        pulse(view, effect, fallbackMs = 32L, fallbackAmp = 220, viewFlag = HapticFeedbackConstants.LONG_PRESS)
     }
 }
 
