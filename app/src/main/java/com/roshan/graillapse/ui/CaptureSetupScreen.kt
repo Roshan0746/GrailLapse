@@ -568,7 +568,7 @@ fun CaptureSetupScreen(
     val intervalometerPanel: @Composable (Modifier) -> Unit = { mod ->
         Column(
             modifier = mod
-                .heightIn(max = if (isLandscape) 236.dp else 440.dp)
+                .heightIn(max = if (isLandscape) (configuration.screenHeightDp - 102).coerceAtLeast(258).dp else 440.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -580,9 +580,9 @@ fun CaptureSetupScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(
                     horizontal = 14.dp,
-                    vertical = if (isLandscape) 8.dp else 12.dp
+                    vertical = if (isLandscape) 6.dp else 12.dp
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 10.dp)
         ) {
             // Compact Summary Readout Row: INTERVAL | FRAMES | DURATION | PLAYBACK
             Row(
@@ -699,7 +699,7 @@ fun CaptureSetupScreen(
     val cameraPanel: @Composable (Modifier) -> Unit = { mod ->
         Column(
             modifier = mod
-                .heightIn(max = if (isLandscape) 236.dp else 440.dp)
+                .heightIn(max = if (isLandscape) (configuration.screenHeightDp - 102).coerceAtLeast(258).dp else 440.dp)
                 .clip(RoundedCornerShape(22.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -711,9 +711,9 @@ fun CaptureSetupScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(
                     horizontal = 12.dp,
-                    vertical = if (isLandscape) 8.dp else 12.dp
+                    vertical = if (isLandscape) 6.dp else 12.dp
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 10.dp)
         ) {
             // Single Ultra-Smooth 120fps Canvas DSLR Tick Ruler!
             when (activeCamTab) {
@@ -1015,7 +1015,7 @@ fun CaptureSetupScreen(
     val presetsSheet: @Composable (Modifier) -> Unit = { mod ->
         Column(
             modifier = mod
-                .heightIn(max = if (isLandscape) 236.dp else 460.dp)
+                .heightIn(max = if (isLandscape) (configuration.screenHeightDp - 102).coerceAtLeast(258).dp else 460.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Color(0xE00A0A0E))
                 .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
@@ -1676,7 +1676,7 @@ fun CaptureSetupScreen(
                 }
 
                 Column(
-                    modifier = Modifier.width(256.dp).fillMaxHeight(),
+                    modifier = Modifier.width(276.dp).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {

@@ -1,5 +1,9 @@
 package com.roshan.graillapse.ui
 
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.platform.LocalConfiguration
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -141,30 +145,8 @@ fun ExportStudioScreen(
         String.format(Locale.US, "%.1fs @ %.1f×", sec, settings.starSpeedMult)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ExpChassis)
-            .displayCutoutPadding()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        ExportHeader(
-            sessionName = session.name,
-            frameCount = frameFiles.size,
-            fgFrameCount = fgFrameCount,
-            badgeText = badgeDuration,
-            onBack = onBack
-        )
-
-        ExportModeTabs(
-            activeTab = activeTab,
-            onSelect = { activeTab = it }
-        )
-
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val previewWellContent: @Composable () -> Unit = {
         ExportPreviewWell(
             previewBitmap = previewBitmap.value,
             scrubIndex = scrubIndex,
@@ -177,7 +159,9 @@ fun ExportStudioScreen(
             modeTag = if (activeTab == ExportStudioTab.STAR_TRAIL) settings.starTrailMode.label else null,
             onScrubChange = { scrubIndex = it }
         )
+    }
 
+    val controlsContent: @Composable () -> Unit = {
         if (spikeFrameCount > 0) {
             Row(
                 modifier = Modifier
@@ -297,6 +281,68 @@ fun ExportStudioScreen(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ExpChassis)
+            .displayCutoutPadding()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = if (isLandscape) 8.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 12.dp)
+    ) {
+        // Pinned header — never clipped by scroll or camera cutout
+        ExportHeader(
+            sessionName = session.name,
+            frameCount = frameFiles.size,
+            fgFrameCount = fgFrameCount,
+            badgeText = badgeDuration,
+            onBack = onBack
+        )
+
+        if (isLandscape) {
+            Row(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier.weight(1.05f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    previewWellContent()
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1.0f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ExportModeTabs(
+                        activeTab = activeTab,
+                        onSelect = { activeTab = it }
+                    )
+                    controlsContent()
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ExportModeTabs(
+                    activeTab = activeTab,
+                    onSelect = { activeTab = it }
+                )
+                previewWellContent()
+                controlsContent()
+            }
+        }
     }
 }
 
@@ -425,7 +471,7 @@ private fun ExportPreviewWell(
                 Image(
                     bitmap = previewBitmap,
                     contentDescription = "Frame preview",
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {

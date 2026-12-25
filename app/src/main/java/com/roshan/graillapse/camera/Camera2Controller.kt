@@ -69,6 +69,34 @@ class Camera2Controller(private val context: Context) {
     @Volatile private var wbKelvin: Int = 0
     @Volatile private var aeAutoMode: Boolean = true // Native-camera-style Live AE on launch
     @Volatile private var afAutoMode: Boolean = true // Native-camera-style Continuous AF on launch
+    @Volatile private var overrideDisplayRotation: Int? = null
+
+    fun setDisplayRotation(rotation: Int) {
+        overrideDisplayRotation = rotation
+    }
+
+    private fun computeJpegOrientation(lens: CameraLensInfo): Int {
+        val displayRotation = overrideDisplayRotation ?: runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                context.display?.rotation
+            } else null
+        }.getOrNull() ?: runCatching {
+            @Suppress("DEPRECATION")
+            (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager)
+                .defaultDisplay?.rotation
+        }.getOrNull() ?: Surface.ROTATION_0
+        val displayDegrees = when (displayRotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        return if (lens.facing == CameraCharacteristics.LENS_FACING_FRONT) {
+            (lens.sensorOrientation + displayDegrees) % 360
+        } else {
+            (lens.sensorOrientation - displayDegrees + 360) % 360
+        }
+    }
 
     fun setAutoFocus(enabled: Boolean) {
         afAutoMode = enabled
@@ -449,7 +477,7 @@ class Camera2Controller(private val context: Context) {
             if (expectRaw) rawReader?.surface?.let { addTarget(it) }
             applyManualControls(this, lens, isStillCapture = true)
             set(CaptureRequest.JPEG_QUALITY, jpegQuality.toByte())
-            set(CaptureRequest.JPEG_ORIENTATION, lens.sensorOrientation)
+            set(CaptureRequest.JPEG_ORIENTATION, computeJpegOrientation(lens))
         }.build()
 
         runCatching {
