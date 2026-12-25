@@ -55,6 +55,7 @@ import com.roshan.graillapse.engine.LapseForegroundService
 import com.roshan.graillapse.engine.LapsePreset
 import com.roshan.graillapse.engine.LapsePresetId
 import com.roshan.graillapse.engine.PresetLibrary
+import com.roshan.graillapse.engine.RampDirection
 import com.roshan.graillapse.engine.RuntimeState
 import com.roshan.graillapse.engine.SessionConfig
 import com.roshan.graillapse.engine.SessionStore
@@ -482,7 +483,7 @@ private fun GrailLapseRoot(
                     }
 
                     ramp.syncActualExposure(frame.actualExposureNs, frame.actualIso)
-                    val skyRate = skySnapshot.evPerMin
+                    val skyRate = if (runConfig.rampDirection == RampDirection.NIGHT_TO_DAY) skySnapshot.phase.evRatePerMin else -skySnapshot.phase.evRatePerMin
                     val updated = ramp.onFrameMeasured(
                         measuredLuma = frame.measuredLuma,
                         skyEvPerMin = skyRate,
