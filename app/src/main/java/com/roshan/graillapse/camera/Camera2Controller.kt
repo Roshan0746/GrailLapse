@@ -455,7 +455,8 @@ class Camera2Controller(private val context: Context) {
     suspend fun captureSingleFrame(
         exposureNs: Long,
         iso: Int,
-        captureRaw: Boolean
+        captureRaw: Boolean,
+        refreshPreview: Boolean = true
     ): CaptureFrameResult {
         val device = cameraDevice ?: error("Camera not open")
         val session = captureSession ?: error("Capture session not ready")
@@ -464,6 +465,10 @@ class Camera2Controller(private val context: Context) {
 
         currentExposureNs = exposureNs.coerceIn(lens.minExposureNs, lens.maxExposureNs)
         currentIso = iso.coerceIn(lens.minIso, lens.maxIso)
+
+        if (!refreshPreview && currentExposureNs >= 1_000_000_000L) {
+            runCatching { session.stopRepeating() }
+        }
 
         val expectRaw = captureRaw && rawReader != null && lens.supportsRaw
         val deferred = CompletableDeferred<CaptureFrameResult>()
@@ -517,7 +522,9 @@ class Camera2Controller(private val context: Context) {
             deferred.completeExceptionally(err)
         }
 
-        updatePreviewRequest()
+        if (refreshPreview) {
+            updatePreviewRequest()
+        }
         return deferred.await()
     }
 

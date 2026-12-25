@@ -1,6 +1,9 @@
 package com.roshan.graillapse.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -79,7 +84,109 @@ fun TapToPreviewCenterPill(
 }
 
 /**
- * Live long-exposure countdown ring with spring-smoothed liquid progress.
+ * Isolated 120Hz Choreographer-driven exposure arc drawn strictly in the draw phase.
+ */
+@Composable
+private fun ExposureSweepArc(
+    shotKey: Long,
+    totalExposureMs: Long,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val sweep = remember(shotKey) { Animatable(0f) }
+    LaunchedEffect(shotKey, totalExposureMs) {
+        sweep.snapTo(0f)
+        sweep.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = totalExposureMs.coerceIn(100L, 120_000L).toInt(),
+                easing = LinearEasing
+            )
+        )
+    }
+    Canvas(modifier = modifier.size(64.dp)) {
+        val strokePx = 3.dp.toPx()
+        val stroke = Stroke(width = strokePx, cap = StrokeCap.Round)
+        drawArc(
+            color = Color.White.copy(alpha = 0.16f),
+            startAngle = -90f,
+            sweepAngle = 360f,
+            useCenter = false,
+            style = stroke
+        )
+        drawArc(
+            color = accentColor,
+            startAngle = -90f,
+            sweepAngle = sweep.value * 360f,
+            useCenter = false,
+            style = stroke
+        )
+    }
+}
+
+/**
+ * Decoupled 100ms readout so text relayout never blocks the 120Hz countdown arc.
+ */
+@Composable
+private fun ExposureCountdownText(
+    shotKey: Long,
+    totalExposureMs: Long,
+    showSeconds: Boolean
+) {
+    var elapsedMs by remember(shotKey) { mutableLongStateOf(0L) }
+    LaunchedEffect(shotKey, totalExposureMs) {
+        elapsedMs = 0L
+        while (elapsedMs < totalExposureMs) {
+            delay(100L)
+            elapsedMs = (elapsedMs + 100L).coerceAtMost(totalExposureMs)
+        }
+    }
+    Text(
+        text = if (showSeconds) {
+            String.format(
+                Locale.US,
+                "EXPOSING %.1fs / %.1fs • NOT SAVED",
+                elapsedMs / 1000f,
+                totalExposureMs / 1000f
+            )
+        } else {
+            "Capturing test preview • NOT SAVED"
+        },
+        style = TextStyle(
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.5.sp,
+            color = Color.White.copy(alpha = 0.85f),
+            fontFeatureSettings = "tnum"
+        )
+    )
+}
+
+@Composable
+private fun ExposureRemainingText(
+    shotKey: Long,
+    totalExposureMs: Long
+) {
+    var elapsedMs by remember(shotKey) { mutableLongStateOf(0L) }
+    LaunchedEffect(shotKey, totalExposureMs) {
+        elapsedMs = 0L
+        while (elapsedMs < totalExposureMs) {
+            delay(100L)
+            elapsedMs = (elapsedMs + 100L).coerceAtMost(totalExposureMs)
+        }
+    }
+    OdometerText(
+        text = String.format(Locale.US, "%.1fs", (totalExposureMs - elapsedMs) / 1000f),
+        style = TextStyle(
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+    )
+}
+
+/**
+ * Live long-exposure countdown ring running at 120Hz on Choreographer/VSync.
  */
 @Composable
 fun TestExposureCountdown(
@@ -88,22 +195,6 @@ fun TestExposureCountdown(
     modifier: Modifier = Modifier
 ) {
     val totalMs = (exposureNs / 1_000_000L).coerceAtLeast(300L)
-    var elapsedMs by remember(exposureNs) { mutableLongStateOf(0L) }
-
-    LaunchedEffect(exposureNs) {
-        elapsedMs = 0L
-        while (elapsedMs < totalMs) {
-            delay(100L)
-            elapsedMs = (elapsedMs + 100L).coerceAtMost(totalMs)
-        }
-    }
-
-    val rawProgress = (elapsedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-    val smoothProgress by animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = GrailPhysics.floatFillSpring(),
-        label = "expCountdownRing"
-    )
     val showSeconds = totalMs >= 500L
 
     Column(
@@ -113,21 +204,14 @@ fun TestExposureCountdown(
     ) {
         Box(contentAlignment = Alignment.Center) {
             if (showSeconds) {
-                CircularProgressIndicator(
-                    progress = { smoothProgress },
-                    color = accentColor,
-                    trackColor = Color.White.copy(alpha = 0.16f),
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(64.dp)
+                ExposureSweepArc(
+                    shotKey = exposureNs,
+                    totalExposureMs = totalMs,
+                    accentColor = accentColor
                 )
-                OdometerText(
-                    text = String.format(Locale.US, "%.1fs", (totalMs - elapsedMs) / 1000f),
-                    style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
+                ExposureRemainingText(
+                    shotKey = exposureNs,
+                    totalExposureMs = totalMs
                 )
             } else {
                 CircularProgressIndicator(
@@ -137,18 +221,11 @@ fun TestExposureCountdown(
                 )
             }
         }
-        Text(
-            text = if (showSeconds) {
-                String.format(Locale.US, "EXPOSING %.1fs / %.1fs • NOT SAVED", elapsedMs / 1000f, totalMs / 1000f)
-            } else {
-                "Capturing test preview • NOT SAVED"
-            },
-            style = TextStyle(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.5.sp,
-                color = Color.White.copy(alpha = 0.85f),
-                fontFeatureSettings = "tnum"
-            )
+        ExposureCountdownText(
+            shotKey = exposureNs,
+            totalExposureMs = totalMs,
+            showSeconds = showSeconds
         )
     }
 }
+

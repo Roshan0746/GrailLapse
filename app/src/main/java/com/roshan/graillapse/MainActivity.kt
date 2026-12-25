@@ -459,6 +459,28 @@ private fun GrailLapseRoot(
         isPaused = false
         isCapturingFlag = true
         horizonSensor.lockTripodBaseline()
+        runtimeState = RuntimeState(
+            fsmState = if (runConfig.startDelaySec > 0 && startFrameIndex == 1) CaptureFsmState.PRE_DELAY else CaptureFsmState.CAPTURING,
+            sessionId = runConfig.sessionId,
+            shotsCaptured = (startFrameIndex - 1).coerceAtLeast(0),
+            targetShots = runConfig.targetShots,
+            delayRemainingSec = if (startFrameIndex == 1) runConfig.startDelaySec else 0,
+            currentExposureNs = runConfig.startExposureNs,
+            currentIso = runConfig.baseIso,
+            currentLuma = 0f,
+            cumulativeEvShift = initialEvShift,
+            effectiveIntervalMs = runConfig.intervalMs,
+            elapsedMs = 0L,
+            outliersRejected = 0,
+            batteryPercent = LapseForegroundService.readBatteryPercent(activity),
+            isCharging = LapseForegroundService.isCharging(activity),
+            freeStorageMb = sessionStore.freeStorageMb(),
+            lumaHistory = emptyList(),
+            evHistory = emptyList(),
+            shutterHistory = emptyList(),
+            isoHistory = emptyList(),
+            statusMessage = if (runConfig.startDelaySec > 0 && startFrameIndex == 1) "Waiting for tripod vibration to settle…" else "Starting capture…"
+        )
         route = ScreenRoute.ActiveCapture
 
         LapseForegroundService.requestIgnoreBatteryOptimizations(activity)

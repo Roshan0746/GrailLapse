@@ -132,9 +132,12 @@ class HolyGrailRampEngine(
 
         // 1. 2-FRAME ZEBRA HIGHLIGHT-CLIP AUTO-GUARD + SUN-DISC AWARENESS
         // Broad white washout (not a tiny sun disc dot in a dark sky).
-        val isBroadOverexposure = (highClipPct >= 3.0f && measuredLuma >= 155f) ||
-            (measuredLuma >= 185f && highClipPct >= 1.2f) ||
-            measuredLuma >= 205f
+        // Skip on frame 1 (smoothedLuma == null) so the opening frame is never falsely quarantined.
+        val isBroadOverexposure = smoothedLuma != null && (
+            (highClipPct >= 3.0f && measuredLuma >= 155f) ||
+                (measuredLuma >= 185f && highClipPct >= 1.2f) ||
+                measuredLuma >= 205f
+            )
 
         if (isBroadOverexposure) {
             zebraConfirmCounter += 1
@@ -325,18 +328,28 @@ class HolyGrailRampEngine(
                     val consumedFactor = effectiveMaxExpNs.toDouble() / currentExposureNs.toDouble()
                     val remainingFactor = factor / consumedFactor
                     currentExposureNs = effectiveMaxExpNs
-                    currentIso = (currentIso * remainingFactor).roundToInt()
-                        .coerceIn(effectiveBaseIso, effectiveMaxIso)
+                    currentIso = snapToIsoStop(
+                        rawIso = (currentIso * remainingFactor).roundToInt(),
+                        minIso = effectiveBaseIso,
+                        maxIso = effectiveMaxIso
+                    )
                 }
             } else {
-                currentIso = (currentIso * factor).roundToInt()
-                    .coerceIn(effectiveBaseIso, effectiveMaxIso)
+                currentIso = snapToIsoStop(
+                    rawIso = (currentIso * factor).roundToInt(),
+                    minIso = effectiveBaseIso,
+                    maxIso = effectiveMaxIso
+                )
             }
         } else {
             val candidateIso = (currentIso * factor).roundToInt()
             if (currentIso > effectiveBaseIso) {
                 if (candidateIso >= effectiveBaseIso) {
-                    currentIso = candidateIso
+                    currentIso = snapToIsoStop(
+                        rawIso = candidateIso,
+                        minIso = effectiveBaseIso,
+                        maxIso = effectiveMaxIso
+                    )
                 } else {
                     val consumedFactor = effectiveBaseIso.toDouble() / currentIso.toDouble()
                     val remainingFactor = factor / consumedFactor
@@ -376,6 +389,19 @@ class HolyGrailRampEngine(
     }
 
     companion object {
+        val ISO_THIRD_STOPS = intArrayOf(
+            50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640,
+            800, 1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400
+        )
+
+        fun snapToIsoStop(rawIso: Int, minIso: Int, maxIso: Int): Int {
+            val clamped = rawIso.coerceIn(minIso, maxIso)
+            val nearest = ISO_THIRD_STOPS
+                .filter { it in minIso..maxIso }
+                .minByOrNull { abs(it - clamped) }
+            return nearest ?: clamped
+        }
+
         fun adaptiveTargetLuma(
             baseTargetLuma: Float,
             measuredLuma: Float,

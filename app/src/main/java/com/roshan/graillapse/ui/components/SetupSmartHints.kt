@@ -52,6 +52,16 @@ fun intervalTrafficColor(intervalMs: Long, startExposureNs: Long): Color {
     }
 }
 
+/**
+ * Single shared Safe Interval formula across the setup panel pill, traffic banner,
+ * and "READY TO SHOOT" confirm dialog (green safe buffer = shutter + 1.0s).
+ */
+fun computeSafeIntervalSec(intervalMs: Long, startExposureNs: Long): Double {
+    val baseIntervalSec = (intervalMs / 1000.0).coerceAtLeast(0.5)
+    val shutterSec = startExposureNs / 1_000_000_000.0
+    return maxOf(baseIntervalSec, ceil(shutterSec + 1.0))
+}
+
 @Composable
 fun IntervalTrafficBanner(
     intervalMs: Long,
@@ -65,9 +75,9 @@ fun IntervalTrafficBanner(
     val gapSec = (intSec - shutterSec).coerceAtLeast(0f)
 
     val (color, message) = when {
-        intSec < shutterSec -> HintRed to "TOO SHORT • SS $shutterStr > ${String.format(Locale.US, "%.1fs", intSec)} — SET ≥ ${safeTargetSec}s"
-        intSec < shutterSec + 1.0f -> HintAmber to "EDGE-TO-EDGE • SS $shutterStr — SET ${safeTargetSec}s+ FOR SAFE GAP"
-        else -> HintGreen to "SAFE GAP (+${String.format(Locale.US, "%.1fs", gapSec)} BUFFER) • SS $shutterStr READY"
+        intSec < shutterSec -> HintRed to "TOO SHORT • USE ${safeTargetSec}s+ (SS $shutterStr)"
+        intSec < shutterSec + 1.0f -> HintAmber to "EDGE-TO-EDGE • USE ${safeTargetSec}s+"
+        else -> HintGreen to "SAFE +${String.format(Locale.US, "%.1fs", gapSec)} • READY"
     }
 
     SmartHintPill(color = color, text = message, modifier = modifier)
@@ -89,7 +99,7 @@ fun ShutterCoordinatedHint(
         val safeSec = ceil(shutterSec + 1.0f).toInt()
         SmartHintPill(
             color = HintRed,
-            text = "SS > INTERVAL (${String.format(Locale.US, "%.1fs", intSec)}) • RAISE INTERVAL TO ${safeSec}s+",
+            text = "SS > INT • SET ${safeSec}s+",
             modifier = modifier
         )
         return
@@ -98,7 +108,7 @@ fun ShutterCoordinatedHint(
         val safeSec = ceil(shutterSec + 1.0f).toInt()
         SmartHintPill(
             color = HintAmber,
-            text = "TIGHT GAP • SET INTERVAL ${safeSec}s+ OR FASTER SHUTTER",
+            text = "TIGHT GAP • USE ${safeSec}s+",
             modifier = modifier
         )
         return
@@ -111,9 +121,9 @@ fun ShutterCoordinatedHint(
     val recStr = ExposureFormat.formatShutter(recNs)
 
     val (color, msg) = when {
-        abs(evErr) <= 0.35f -> HintGreen to "BALANCED AT ISO ${config.baseIso} (Y ${luma.toInt()}) • AUTO-RAMP READY"
-        evErr > 0.35f -> HintSky to "DARK (Y ${luma.toInt()}) • TRY SS ~$recStr AT ISO ${config.baseIso}"
-        else -> HintAmber to "BRIGHT (Y ${luma.toInt()}) • TRY SS ~$recStr AT ISO ${config.baseIso}"
+        abs(evErr) <= 0.35f -> HintGreen to "BALANCED • ISO ${config.baseIso} (Y ${luma.toInt()})"
+        evErr > 0.35f -> HintSky to "DARK • TRY ~$recStr"
+        else -> HintAmber to "BRIGHT • TRY ~$recStr"
     }
     SmartHintPill(color = color, text = msg, modifier = modifier)
 }
@@ -127,7 +137,6 @@ fun IsoCoordinatedHint(
 ) {
     val minIso = lens?.minIso ?: 50
     val maxIso = lens?.maxIso ?: 6400
-    val shutterStr = ExposureFormat.formatShutter(config.startExposureNs)
     val luma = liveLuma.coerceIn(1f, 254f)
     val target = config.targetLuma.coerceIn(60f, 145f)
     val evErr = log2((target / luma).toDouble()).toFloat()
@@ -136,13 +145,13 @@ fun IsoCoordinatedHint(
 
     val (color, msg) = when {
         abs(evErr) <= 0.35f && config.baseIso <= 1600 ->
-            HintGreen to "BALANCED AT SS $shutterStr (Y ${luma.toInt()}) • CLEAN NOISE"
+            HintGreen to "BALANCED • CLEAN NOISE"
         abs(evErr) <= 0.35f ->
-            HintAmber to "EXPOSED OK • ISO ${config.baseIso} NOISY — SLOWER SS HELPS"
+            HintAmber to "ISO ${config.baseIso} NOISY • SLOWER SS"
         evErr > 0.35f ->
-            HintSky to "DARK (Y ${luma.toInt()}) • TRY ISO ~$snappedIso AT SS $shutterStr"
+            HintSky to "DARK • TRY ISO ~$snappedIso"
         else ->
-            HintAmber to "BRIGHT (Y ${luma.toInt()}) • TRY ISO ~$snappedIso AT SS $shutterStr"
+            HintAmber to "BRIGHT • TRY ISO ~$snappedIso"
     }
     SmartHintPill(color = color, text = msg, modifier = modifier)
 }
@@ -157,9 +166,9 @@ fun EvCoordinatedHint(
     val target = config.targetLuma.coerceIn(60f, 145f)
     val evErr = log2((luma / target).toDouble()).toFloat()
     val (color, msg) = when {
-        abs(evErr) <= 0.35f -> HintGreen to "METER 0.0 EV (Y ${luma.toInt()}) • START SETTING ACCURATE"
-        evErr > 0.35f -> HintAmber to "METER ${String.format(Locale.US, "%+.1f EV", evErr)} BRIGHT • LOWER SS/ISO BEFORE REC"
-        else -> HintSky to "METER ${String.format(Locale.US, "%+.1f EV", evErr)} DARK • RAISE SS/ISO BEFORE REC"
+        abs(evErr) <= 0.35f -> HintGreen to "METER 0.0 EV • ACCURATE"
+        evErr > 0.35f -> HintAmber to "${String.format(Locale.US, "%+.1f EV", evErr)} BRIGHT • LOWER SS/ISO"
+        else -> HintSky to "${String.format(Locale.US, "%+.1f EV", evErr)} DARK • RAISE SS/ISO"
     }
     SmartHintPill(color = color, text = msg, modifier = modifier)
 }
@@ -170,11 +179,11 @@ fun WbCoordinatedHint(
     modifier: Modifier = Modifier
 ) {
     val (color, msg) = when {
-        wbKelvin !in 2800..8000 -> HintGreen to "AWB AUTO-LOCKS ON REC • ZERO COLOR FLICKER"
-        wbKelvin <= 3800 -> HintSky to "${wbKelvin}K • BEST FOR MILKY WAY / NIGHT SKY"
-        wbKelvin <= 4800 -> HintSky to "${wbKelvin}K • BEST FOR BLUE HOUR / TWILIGHT"
-        wbKelvin <= 5800 -> HintGreen to "${wbKelvin}K • NATURAL DAYLIGHT / CLOUDS"
-        else -> HintAmber to "${wbKelvin}K • WARM GOLDEN HOUR / SUNSET GLOW"
+        wbKelvin !in 2800..8000 -> HintGreen to "AWB LOCKS ON REC • NO FLICKER"
+        wbKelvin <= 3800 -> HintSky to "${wbKelvin}K • MILKY WAY / NIGHT"
+        wbKelvin <= 4800 -> HintSky to "${wbKelvin}K • BLUE HOUR / TWILIGHT"
+        wbKelvin <= 5800 -> HintGreen to "${wbKelvin}K • DAYLIGHT / CLOUDS"
+        else -> HintAmber to "${wbKelvin}K • GOLDEN HOUR / SUNSET"
     }
     SmartHintPill(color = color, text = msg, modifier = modifier)
 }
@@ -186,9 +195,9 @@ fun FocusCoordinatedHint(
     modifier: Modifier = Modifier
 ) {
     val (color, msg) = when {
-        afAutoMode -> HintSky to "AF ON • AUTO-LOCKS ON REC (OR SET ∞ MF FOR STARS)"
-        focusDiopters <= 0.02f -> HintGreen to "∞ INFINITY LOCKED • BEST FOR SKY, SUNSET & STARS"
-        else -> HintGreen to "MF LOCKED AT ${String.format(Locale.US, "%.2fm", (1f / focusDiopters).coerceAtMost(99f))} • ZERO FOCUS HUNTING"
+        afAutoMode -> HintSky to "AF ON • LOCKS ON REC"
+        focusDiopters <= 0.02f -> HintGreen to "∞ INFINITY • SKY & STARS"
+        else -> HintGreen to "MF ${String.format(Locale.US, "%.2fm", (1f / focusDiopters).coerceAtMost(99f))} • LOCKED"
     }
     SmartHintPill(color = color, text = msg, modifier = modifier)
 }

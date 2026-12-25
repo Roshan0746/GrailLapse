@@ -8,6 +8,7 @@ import com.roshan.graillapse.ui.components.IntervalTrafficBanner
 import com.roshan.graillapse.ui.components.IsoCoordinatedHint
 import com.roshan.graillapse.ui.components.ShutterCoordinatedHint
 import com.roshan.graillapse.ui.components.WbCoordinatedHint
+import com.roshan.graillapse.ui.components.computeSafeIntervalSec
 import com.roshan.graillapse.ui.components.intervalTrafficColor
 
 import android.app.Activity
@@ -491,8 +492,7 @@ fun CaptureSetupScreen(
     val curShutterSec = config.startExposureNs / 1_000_000_000.0
     val isTrailing = curShutterSec > ruleMaxSec
 
-    val baseIntervalSec = (config.intervalMs / 1000.0).coerceAtLeast(0.5)
-    val safeIntervalSec = max(baseIntervalSec, ceil(curShutterSec + 2.0))
+    val safeIntervalSec = computeSafeIntervalSec(config.intervalMs, config.startExposureNs)
     val totalShootMs = (safeIntervalSec * 1_000.0 * config.targetShots.coerceAtLeast(1)).toLong()
     val estShootMinutes = (totalShootMs / 60_000.0).roundToInt().coerceAtLeast(1)
     val playback60Sec = (config.targetShots.coerceAtLeast(0) / 60f)
