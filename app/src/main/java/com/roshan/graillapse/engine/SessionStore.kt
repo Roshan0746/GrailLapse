@@ -381,19 +381,29 @@ class SessionStore(private val context: Context) {
             val parsed = if (manifest.exists()) {
                 runCatching {
                     val j = JSONObject(manifest.readText())
+                    val isExternal = j.optBoolean("is_external", false)
+                    val thumb = if (isExternal) {
+                        j.optString("thumbnail_uri").takeIf { it.isNotBlank() }
+                    } else {
+                        frames.lastOrNull()?.absolutePath ?: frames.firstOrNull()?.absolutePath
+                    }
+                    val count = if (isExternal) j.optInt("target_shots", frames.size) else frames.size
                     SessionSummary(
                         sessionId = dir.name,
                         name = j.optString("session_name", dir.name),
                         presetId = runCatching {
                             LapsePresetId.valueOf(j.optString("preset_id", LapsePresetId.SUNSET.name))
                         }.getOrDefault(LapsePresetId.SUNSET),
-                        frameCount = frames.size,
+                        frameCount = count,
                         targetShots = j.optInt("target_shots", 0),
                         intervalMs = j.optLong("interval_ms", 4000L),
                         createdAtMs = j.optLong("created_at_ms", dir.lastModified()),
                         folderPath = dir.absolutePath,
-                        thumbnailPath = frames.lastOrNull()?.absolutePath ?: frames.firstOrNull()?.absolutePath,
-                        completed = j.optBoolean("completed", false)
+                        thumbnailPath = thumb,
+                        completed = j.optBoolean("completed", false),
+                        isExternal = isExternal,
+                        cameraModel = j.optString("camera_model", ""),
+                        defectCount = j.optInt("defect_count", 0)
                     )
                 }.getOrNull()
             } else null

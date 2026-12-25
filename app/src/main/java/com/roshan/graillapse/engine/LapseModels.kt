@@ -198,7 +198,10 @@ data class SessionSummary(
     val createdAtMs: Long,
     val folderPath: String,
     val thumbnailPath: String?,
-    val completed: Boolean
+    val completed: Boolean,
+    val isExternal: Boolean = false,
+    val cameraModel: String = "",
+    val defectCount: Int = 0
 ) {
     val estimated60FpsDurationSec: Float get() = frameCount / 60f
     val estimated30FpsDurationSec: Float get() = frameCount / 30f
