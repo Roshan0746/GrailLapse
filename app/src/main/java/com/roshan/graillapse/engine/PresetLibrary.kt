@@ -52,7 +52,7 @@ object PresetLibrary {
             maxIso = 3200,
             targetLuma = 58f,
             focusInfinity = true,
-            captureRawWhenSupported = true,
+            captureRawWhenSupported = false,
             suggestedTrailWeight = 0.62f,
             suggestedDeflickerStrength = 0.45f
         ),

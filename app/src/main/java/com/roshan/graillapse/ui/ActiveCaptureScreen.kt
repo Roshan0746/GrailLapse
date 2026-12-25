@@ -121,16 +121,16 @@ fun ActiveCaptureScreen(
         label = "capChargeAlpha"
     )
 
-    // EXIF-aware decoding prevents sideways 90° preview on landscape captures
-    val latestBmp by produceState<ImageBitmap?>(initialValue = null, key1 = state.latestFramePath, key2 = showLiveView) {
-        value = if (showLiveView && state.latestFramePath.isNotEmpty()) {
-            withContext(Dispatchers.IO) {
+    // EXIF-aware cached live preview — never flashes 'Waiting...' when switching INFO <-> LIVE
+    var latestBmp by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(state.latestFramePath, showLiveView) {
+        if (showLiveView && state.latestFramePath.isNotEmpty()) {
+            val decoded = withContext(Dispatchers.IO) {
                 runCatching {
                     FrameStreamDecoder.decodeForTarget(File(state.latestFramePath), 1280, 720)?.asImageBitmap()
                 }.getOrNull()
             }
-        } else {
-            null
+            if (decoded != null) latestBmp = decoded
         }
     }
 

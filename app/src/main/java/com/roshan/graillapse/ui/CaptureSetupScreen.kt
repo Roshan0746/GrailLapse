@@ -1,5 +1,13 @@
 package com.roshan.graillapse.ui
 
+import com.roshan.graillapse.ui.components.EvCoordinatedHint
+import com.roshan.graillapse.ui.components.FocusCoordinatedHint
+import com.roshan.graillapse.ui.components.IntervalTrafficBanner
+import com.roshan.graillapse.ui.components.IsoCoordinatedHint
+import com.roshan.graillapse.ui.components.ShutterCoordinatedHint
+import com.roshan.graillapse.ui.components.WbCoordinatedHint
+import com.roshan.graillapse.ui.components.intervalTrafficColor
+
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -593,11 +601,13 @@ fun CaptureSetupScreen(
                     .padding(vertical = 8.dp, horizontal = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                MetricCol("INTERVAL", String.format(Locale.US, "%.1fs", baseIntervalSec), accent)
+                MetricCol("INTERVAL", String.format(Locale.US, "%.1fs", baseIntervalSec), intervalTrafficColor(config.intervalMs, config.startExposureNs))
                 MetricCol("FRAMES", if (config.targetShots > 0) "${config.targetShots}" else "∞", Color.White)
                 MetricCol("DURATION", if (config.targetShots > 0) "${estShootMinutes}m" else "∞", Color.White)
                 MetricCol("60FPS CLIP", if (config.targetShots > 0) String.format(Locale.US, "%.1fs", playback60Sec) else "∞", Color(0xFF22C55E))
             }
+
+            IntervalTrafficBanner(intervalMs = config.intervalMs, startExposureNs = config.startExposureNs)
 
             // Stepper Rows (- / +)
             StepperRow(
@@ -737,6 +747,7 @@ fun CaptureSetupScreen(
                             }
                         }
                     )
+                    ShutterCoordinatedHint(config = config, liveLuma = liveLuma, lens = selectedLens)
                 }
                 CameraParamTab.ISO -> {
                     SmoothTickRuler(
@@ -758,6 +769,7 @@ fun CaptureSetupScreen(
                             }
                         }
                     )
+                    IsoCoordinatedHint(config = config, liveLuma = liveLuma, lens = selectedLens)
                 }
                 CameraParamTab.EV -> {
                     val autoMaxSec = ((config.intervalMs - 800L).coerceAtLeast(500L)) / 1000f
@@ -839,6 +851,7 @@ fun CaptureSetupScreen(
                             valueRange = -1.5f..1.5f,
                             modifier = Modifier.fillMaxWidth().height(26.dp)
                         )
+                        EvCoordinatedHint(config = config, liveLuma = liveLuma)
                     }
                 }
                 CameraParamTab.WB -> {
@@ -882,6 +895,7 @@ fun CaptureSetupScreen(
                                 )
                             }
                         }
+                        WbCoordinatedHint(wbKelvin = config.wbKelvin)
                     }
                 }
                 CameraParamTab.FOCUS -> {
@@ -920,6 +934,7 @@ fun CaptureSetupScreen(
                             onUpdateConfig(config.copy(focusDistanceDiopters = clean))
                         }
                     )
+                    FocusCoordinatedHint(afAutoMode = afAutoMode, focusDiopters = config.focusDistanceDiopters)
 
                     // Quick Focus Presets + Per-Lens Save ★ Calibration
                     Row(
@@ -1548,9 +1563,9 @@ fun CaptureSetupScreen(
         ) {
             GlassPill(
                 text = String.format(Locale.US, "%.1fs", baseIntervalSec),
-                active = deckMode == BottomDeckMode.INTERVAL,
-                accent = Color(0xFF2B2D32),
-                bgOverride = if (deckMode == BottomDeckMode.INTERVAL) Color(0xFF2B2D32) else Color(0xFF17181B),
+                active = true,
+                accent = intervalTrafficColor(config.intervalMs, config.startExposureNs),
+                bgOverride = intervalTrafficColor(config.intervalMs, config.startExposureNs).copy(alpha = if (deckMode == BottomDeckMode.INTERVAL) 0.28f else 0.16f),
                 heightDp = 30,
                 onClick = {
                     presetsOpen = false

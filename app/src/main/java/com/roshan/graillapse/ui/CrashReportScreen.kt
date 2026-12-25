@@ -80,7 +80,7 @@ fun CrashReportScreen(
                 )
             }
             Text(
-                text = "v6.1.0",
+                text = "v6.2.0",
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,
                 color = Color(0xFF838892)

@@ -515,7 +515,7 @@ private fun GrailLapseRoot(
                             cameraController.captureSingleFrame(
                                 exposureNs = ramp.currentExposureNs,
                                 iso = ramp.currentIso,
-                                captureRaw = runConfig.captureRaw && freeMb >= 1500L
+                                captureRaw = false
                             )
                         }
                     } catch (e: Exception) {
@@ -1215,6 +1215,6 @@ private fun buildConfigFromPreset(
         targetLuma = preset.targetLuma,
         focusDistanceDiopters = if (preset.focusInfinity) 0f else (lens?.minFocusDistanceDiopters ?: 0f) * 0.25f,
         awbLocked = false,
-        captureRaw = preset.captureRawWhenSupported && (lens?.supportsRaw == true)
+        captureRaw = false
     )
 }

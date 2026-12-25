@@ -5,14 +5,17 @@ import kotlinx.coroutines.delay
 
 /**
  * Zero-drift absolute-deadline scheduler driven by monotonic SystemClock.elapsedRealtime().
- * Prevents cumulative drift over multi-hour Holy Grail runs and auto-stretches the interval
- * cleanly whenever exposure + disk write exceeds the nominal interval.
+ * - Never double-waits when a long-exposure shot overruns the nominal interval.
+ * - Continuously tracks real measured wall-clock cycle time (EMA) so ETA & DONE clock
+ *   always match actual shooting speed.
  */
 class ZeroDriftScheduler(
     private val baseIntervalMs: Long,
     private val safetyWriteBufferMs: Long = 350L
 ) {
     private var nextDeadlineMs: Long = 0L
+    private var lastShotStartMs: Long = 0L
+    private var measuredCycleMs: Long = baseIntervalMs
     var effectiveIntervalMs: Long = baseIntervalMs
         private set
     var lateCount: Int = 0
@@ -20,13 +23,12 @@ class ZeroDriftScheduler(
 
     fun start(initialNowMs: Long = SystemClock.elapsedRealtime()) {
         effectiveIntervalMs = baseIntervalMs
+        measuredCycleMs = baseIntervalMs
         lateCount = 0
+        lastShotStartMs = 0L
         nextDeadlineMs = initialNowMs
     }
 
-    /**
-     * Suspends until the next shot deadline, calling [onTick] periodically for smooth UI countdown.
-     */
     suspend fun awaitNextShot(
         isActive: () -> Boolean,
         onTick: (remainingMs: Long) -> Unit
@@ -36,6 +38,7 @@ class ZeroDriftScheduler(
             val remaining = nextDeadlineMs - now
             if (remaining <= 0L) {
                 onTick(0L)
+                lastShotStartMs = now
                 return true
             }
             onTick(remaining)
@@ -46,30 +49,39 @@ class ZeroDriftScheduler(
 
     /**
      * Advances the absolute deadline after a frame finishes capturing and saving.
-     * If the frame overran its budget, auto-stretches cleanly instead of double-triggering.
+     * If capture took longer than nominal interval, triggers next shot after only
+     * [safetyWriteBufferMs] instead of adding another full interval wait, and updates
+     * [effectiveIntervalMs] from real measured wall-clock cycle time.
      */
     fun advanceAfterCapture(
         exposureNs: Long,
         captureCompletedAtMs: Long = SystemClock.elapsedRealtime()
     ) {
         val rawExpMs = exposureNs / 1_000_000L
-        val exposureMs = rawExpMs + safetyWriteBufferMs
-        val proactiveBufferMs = if (rawExpMs > (effectiveIntervalMs * 0.72).toLong()) {
-            rawExpMs + 1_200L
+        val exposureBudgetMs = rawExpMs + safetyWriteBufferMs
+        val proactiveBufferMs = if (rawExpMs > (baseIntervalMs * 0.72).toLong()) {
+            rawExpMs + 1_000L
         } else {
-            exposureMs
+            exposureBudgetMs
         }
-        val desiredInterval = maxOf(baseIntervalMs, exposureMs, proactiveBufferMs)
+        val nominalInterval = maxOf(baseIntervalMs, exposureBudgetMs, proactiveBufferMs)
 
-        if (desiredInterval > effectiveIntervalMs) {
-            effectiveIntervalMs = desiredInterval
+        // Track real measured capture duration (shot start -> shot saved)
+        val shotDurationMs = if (lastShotStartMs > 0L) {
+            (captureCompletedAtMs - lastShotStartMs).coerceAtLeast(rawExpMs)
+        } else {
+            nominalInterval
         }
+        val actualCycleMs = maxOf(nominalInterval, shotDurationMs + safetyWriteBufferMs)
+        measuredCycleMs = ((measuredCycleMs * 0.65) + (actualCycleMs * 0.35)).toLong()
+            .coerceAtLeast(baseIntervalMs)
+        effectiveIntervalMs = maxOf(nominalInterval, measuredCycleMs)
 
-        val scheduledNext = nextDeadlineMs + effectiveIntervalMs
+        val scheduledNext = nextDeadlineMs + nominalInterval
         if (captureCompletedAtMs >= scheduledNext) {
             lateCount += 1
-            // Reset cleanly to avoid burst catch-up frames
-            nextDeadlineMs = captureCompletedAtMs + effectiveIntervalMs
+            // No double-wait! Resume right after minimal write buffer
+            nextDeadlineMs = captureCompletedAtMs + safetyWriteBufferMs
         } else {
             nextDeadlineMs = scheduledNext
         }

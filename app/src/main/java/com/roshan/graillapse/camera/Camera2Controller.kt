@@ -616,12 +616,15 @@ class Camera2Controller(private val context: Context) {
                 CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ
             }
         )
+        // Use FAST ISP pipeline on timelapse still captures so HAL never triggers
+        // multi-frame / dark-frame stalls (which made 3.5s shutters take 14-15s on Dimensity).
+        val preferFastIsp = isStillCapture
         builder.set(
             CaptureRequest.EDGE_MODE,
             pickBestMode(
                 chars,
                 CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES,
-                CaptureRequest.EDGE_MODE_HIGH_QUALITY,
+                if (preferFastIsp) CaptureRequest.EDGE_MODE_FAST else CaptureRequest.EDGE_MODE_HIGH_QUALITY,
                 CaptureRequest.EDGE_MODE_FAST
             )
         )
@@ -630,7 +633,7 @@ class Camera2Controller(private val context: Context) {
             pickBestMode(
                 chars,
                 CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
-                CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY,
+                if (preferFastIsp) CaptureRequest.NOISE_REDUCTION_MODE_FAST else CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY,
                 CaptureRequest.NOISE_REDUCTION_MODE_FAST
             )
         )
@@ -639,7 +642,7 @@ class Camera2Controller(private val context: Context) {
             pickBestMode(
                 chars,
                 CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES,
-                CaptureRequest.TONEMAP_MODE_HIGH_QUALITY,
+                if (preferFastIsp) CaptureRequest.TONEMAP_MODE_FAST else CaptureRequest.TONEMAP_MODE_HIGH_QUALITY,
                 CaptureRequest.TONEMAP_MODE_FAST
             )
         )
@@ -648,7 +651,7 @@ class Camera2Controller(private val context: Context) {
             pickBestMode(
                 chars,
                 CameraCharacteristics.SHADING_AVAILABLE_MODES,
-                CaptureRequest.SHADING_MODE_HIGH_QUALITY,
+                if (preferFastIsp) CaptureRequest.SHADING_MODE_FAST else CaptureRequest.SHADING_MODE_HIGH_QUALITY,
                 CaptureRequest.SHADING_MODE_FAST
             )
         )
@@ -657,7 +660,7 @@ class Camera2Controller(private val context: Context) {
             pickBestMode(
                 chars,
                 CameraCharacteristics.HOT_PIXEL_AVAILABLE_HOT_PIXEL_MODES,
-                CaptureRequest.HOT_PIXEL_MODE_HIGH_QUALITY,
+                if (preferFastIsp) CaptureRequest.HOT_PIXEL_MODE_FAST else CaptureRequest.HOT_PIXEL_MODE_HIGH_QUALITY,
                 CaptureRequest.HOT_PIXEL_MODE_FAST
             )
         )
@@ -666,7 +669,7 @@ class Camera2Controller(private val context: Context) {
             pickBestMode(
                 chars,
                 CameraCharacteristics.COLOR_CORRECTION_AVAILABLE_ABERRATION_MODES,
-                CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY,
+                if (preferFastIsp) CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_FAST else CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_HIGH_QUALITY,
                 CaptureRequest.COLOR_CORRECTION_ABERRATION_MODE_FAST
             )
         )
