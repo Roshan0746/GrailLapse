@@ -17,12 +17,14 @@ import com.roshan.graillapse.engine.ExportSettings
 import com.roshan.graillapse.engine.FgFrameMeta
 import com.roshan.graillapse.engine.SessionStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.Executors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -45,7 +47,12 @@ object VideoExporter60 {
         sessionId: String,
         settings: ExportSettings,
         onProgress: (ExportProgress) -> Unit
-    ): ExportProgress = withContext(Dispatchers.Default) {
+    ): ExportProgress {
+        val glDispatcher = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "GrailGL-Export").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+        return try {
+            withContext(glDispatcher) {
         val frames = store.listFrames(sessionId)
         if (frames.isEmpty()) {
             return@withContext ExportProgress(
@@ -84,6 +91,7 @@ object VideoExporter60 {
         var gl: GlRendererPipeline? = null
         var muxerStarted = false
         var trackIndex = -1
+        var encodedSamples = 0
 
         val useFgBlend = settings.dualZoneFgBlend && fgFrames.isNotEmpty()
         var skyPixels: IntArray? = null
@@ -140,6 +148,7 @@ object VideoExporter60 {
                                 data.position(bufferInfo.offset)
                                 data.limit(bufferInfo.offset + bufferInfo.size)
                                 mx.writeSampleData(trackIndex, data, bufferInfo)
+                                encodedSamples += 1
                             }
                             enc.releaseOutputBuffer(outIdx, false)
                             if (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
@@ -276,6 +285,14 @@ object VideoExporter60 {
             muxer.release()
             muxer = null
 
+            if (!muxerStarted || encodedSamples <= 0 || tempFile.length() < 8_192L) {
+                tempFile.delete()
+                return@withContext ExportProgress(
+                    running = false,
+                    errorMessage = "Encoder wrote 0 video frames. Try 1080p H.264."
+                )
+            }
+
             val savedUri = publishToGallery(context, tempFile, sessionId, settings.fps)
             tempFile.delete()
 
@@ -284,7 +301,7 @@ object VideoExporter60 {
                 completed = true,
                 currentOutputFrame = outputCount,
                 totalOutputFrames = outputCount,
-                statusText = "Saved to Gallery → Movies/GrailLapse",
+                statusText = "Saved to Gallery → Movies/GrailLapse ($encodedSamples frames)",
                 outputUriString = savedUri?.toString()
             )
         } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -303,6 +320,10 @@ object VideoExporter60 {
             runCatching { codec?.release() }
             runCatching { if (muxerStarted) muxer?.stop() }
             runCatching { muxer?.release() }
+        }
+            }
+        } finally {
+            runCatching { glDispatcher.close() }
         }
     }
 

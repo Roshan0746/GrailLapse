@@ -10,19 +10,25 @@ data class ExposureParams(
     val exposureNs: Long,
     val iso: Int,
     val cumulativeEvShift: Float,
-    val outlierRejected: Boolean = false
+    val outlierRejected: Boolean = false,
+    val autoBrainTag: String = ""
 )
 
 /**
- * Predictive Sky-Brain Holy Grail exposure ramping engine (v5.5.0).
- * - Actual CaptureResult readback sync so pipeline delay/rounding never drifts
- * - Feed-forward SolarEphemeris EV/min anticipation reduces twilight lag & hunting
- * - Symmetric outlier rejection (> 0.55 EV sudden headlights, lightning, birds, clouds ignored up to 4 frames)
- * - Micro-stepping: 1/16 EV (fine), 1/10 EV (normal), 1/6 EV (max catch-up)
- * - +/- 0.16 EV hysteresis deadband + 3-frame confirmation + 2-frame settle cooldown
- * - Fixed-aperture priority:
- *     * Day -> Night: slow shutter first up to maxExposureNs, then raise ISO up to maxIso
- *     * Night -> Day: drop ISO first down to baseIso, then speed up shutter down to minExposureNs
+ * Fail-Proof Auto-Brain Holy Grail Exposure Engine (v5.8.0):
+ * 1. Real Zebra Highlight-Clip Auto-Guard (highClipPct >= 2% or luma >= 180):
+ *    Immediately cuts exposure (drops ISO first, then speeds up shutter) even in DAY_TO_NIGHT.
+ * 2. Pitch-Dark Auto-Rescue (luma <= 24 & lowClipPct >= 35%):
+ *    Immediately boosts exposure even in NIGHT_TO_DAY if scene suddenly darkens.
+ * 3. Sustained Lighting-Shift Detector:
+ *    Blocks 1-2 frame transient flashes (headlights/lightning), but if 3 consecutive frames
+ *    hold the new brightness (door opened / light switched / clouds cleared), immediately
+ *    snaps EMA to the new regime instead of getting stuck in SPIKE BLOCKED.
+ * 4. Soft Directional Bias + 4-Gear Adaptive Stepping:
+ *    - Micro (|err| < 0.35 EV): 1/16 EV invisible twilight step
+ *    - Smooth (|err| < 0.85 EV): 1/10 EV
+ *    - Fast Shift (|err| < 1.50 EV): 1/3 EV (1-frame cooldown)
+ *    - Emergency Recovery (|err| >= 1.50 EV): 1/2 EV (1-frame cooldown)
  */
 class HolyGrailRampEngine(
     private val minExposureNs: Long,
@@ -36,12 +42,16 @@ class HolyGrailRampEngine(
     private val targetLuma: Float,
     private val direction: RampDirection
 ) {
-    private val emaAlpha = 0.22f
+    private val emaAlpha = 0.28f
     private val deadbandEv = 0.16f
-    private val fineStepEv = 1f / 16f    // 0.0625 EV invisible micro-step
-    private val normalStepEv = 1f / 10f  // 0.10 EV smooth twilight step
-    private val maxStepEv = 1f / 6f      // 0.167 EV max catch-up step
-    private val outlierRejectEv = 0.55f  // reject sudden headlights/flashes/birds/cloud dips
+    private val fineStepEv = 1f / 16f     // 0.0625 EV invisible micro-step
+    private val normalStepEv = 1f / 10f   // 0.10 EV smooth twilight step
+    private val fastStepEv = 1f / 3f      // 0.333 EV fast cloud/door shift
+    private val rescueStepEv = 0.50f      // 0.50 EV emergency recovery
+    private val zebraMaxStepEv = 0.65f    // 0.65 EV severe zebra rescue
+    private val outlierRejectEv = 0.55f
+    private val maxTransientSpikes = 2    // 3rd consecutive frame = real sustained shift
+    private val reverseOverrideEv = 0.65f // soft bias threshold to allow opposite-direction rescue
     private val requiredConfirmFrames = 3
     private val settleCooldownFrames = 2
 
@@ -79,10 +89,6 @@ class HolyGrailRampEngine(
         totalOutliersRejected = 0
     }
 
-    /**
-     * Syncs the engine with the actual hardware-reported CaptureResult exposure & ISO
-     * so Camera2 quantization or delayed pipeline frames never cause drift or jumps.
-     */
     fun syncActualExposure(actualExposureNs: Long, actualIso: Int) {
         if (actualExposureNs > 0L && actualIso > 0) {
             currentExposureNs = actualExposureNs.coerceIn(effectiveMinExpNs, effectiveMaxExpNs)
@@ -90,24 +96,19 @@ class HolyGrailRampEngine(
         }
     }
 
-    /**
-     * Manual live EV nudge (+1 or -1 = +/- 1/6 EV) without pausing the timelapse.
-     */
     fun nudge(steps: Int): ExposureParams {
-        val deltaEv = steps * maxStepEv
+        val deltaEv = steps * (1f / 3f)
         applyEvStep(deltaEv)
-        cooldownRemaining = settleCooldownFrames
-        return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
+        cooldownRemaining = 1
+        return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift, autoBrainTag = "NUDGE")
     }
 
-    /**
-     * Evaluates the latest trimmed-mean frame luminance with optional SolarEphemeris
-     * feed-forward EV/min rate so twilight transitions ramp proactively without hunting.
-     */
     fun onFrameMeasured(
         measuredLuma: Float,
         skyEvPerMin: Float = 0f,
-        intervalSec: Float = 4f
+        intervalSec: Float = 4f,
+        highClipPct: Float = 0f,
+        lowClipPct: Float = 0f
     ): ExposureParams {
         if (direction == RampDirection.NONE || measuredLuma <= 0.1f) {
             return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
@@ -116,22 +117,80 @@ class HolyGrailRampEngine(
         // Wait for Camera2 pipeline to settle after a ramp step
         if (cooldownRemaining > 0) {
             cooldownRemaining -= 1
+            // Keep EMA gently tracking even during cooldown so sustained shifts don't stall
+            val prev = smoothedLuma
+            if (prev != null) {
+                smoothedLuma = 0.35f * measuredLuma + 0.65f * prev
+            }
             return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
         }
 
-        // Symmetric outlier filter: ignore sudden car headlights, lightning, or passing bird/cloud spikes
+        // 1. REAL ZEBRA HIGHLIGHT-CLIP AUTO-GUARD (runs in ALL active ramp modes, overrides 1-way lock)
+        val zebraTriggered = highClipPct >= 2.0f || (measuredLuma >= 180f && highClipPct >= 0.8f) || measuredLuma >= 205f
+        if (zebraTriggered) {
+            val cutEv = when {
+                highClipPct >= 12f || measuredLuma >= 215f -> zebraMaxStepEv
+                highClipPct >= 5f || measuredLuma >= 195f -> rescueStepEv
+                else -> fastStepEv
+            }
+            applyEvStep(-cutEv)
+            smoothedLuma = measuredLuma
+            consecutiveOutliers = 0
+            confirmCounter = 0
+            pendingSign = 0
+            predictiveAccumulatorEv = 0f
+            cooldownRemaining = 1
+            return ExposureParams(
+                currentExposureNs,
+                currentIso,
+                cumulativeEvShift,
+                autoBrainTag = "ZEBRA GUARD"
+            )
+        }
+
+        // 2. PITCH-DARK AUTO-RESCUE (prevents black frames if room/sky suddenly turns dark)
+        if (measuredLuma <= 24f && lowClipPct >= 35f) {
+            applyEvStep(+rescueStepEv)
+            smoothedLuma = measuredLuma
+            consecutiveOutliers = 0
+            confirmCounter = 0
+            pendingSign = 0
+            predictiveAccumulatorEv = 0f
+            cooldownRemaining = 1
+            return ExposureParams(
+                currentExposureNs,
+                currentIso,
+                cumulativeEvShift,
+                autoBrainTag = "DARK RESCUE"
+            )
+        }
+
+        // 3. SMART SUSTAINED-SHIFT DETECTOR (blocks 1-2 frame flashes, accepts 3+ frame real light change)
         val prevEma = smoothedLuma
+        var shiftAccepted = false
         if (prevEma != null) {
             val spikeEv = abs(log2((measuredLuma / prevEma.coerceAtLeast(0.5f)).coerceIn(0.05f, 20f)))
-            if (spikeEv > outlierRejectEv && consecutiveOutliers < 4) {
-                consecutiveOutliers += 1
-                totalOutliersRejected += 1
-                return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift, outlierRejected = true)
+            if (spikeEv > outlierRejectEv) {
+                if (consecutiveOutliers < maxTransientSpikes) {
+                    consecutiveOutliers += 1
+                    totalOutliersRejected += 1
+                    return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift, outlierRejected = true)
+                } else {
+                    // 3rd consecutive frame at new brightness -> real lighting shift! Snap EMA immediately.
+                    smoothedLuma = measuredLuma
+                    consecutiveOutliers = 0
+                    shiftAccepted = true
+                }
+            } else {
+                consecutiveOutliers = 0
             }
         }
-        consecutiveOutliers = 0
 
-        val ema = if (prevEma == null) measuredLuma else (emaAlpha * measuredLuma + (1f - emaAlpha) * prevEma)
+        val ema = if (prevEma == null || shiftAccepted) {
+            measuredLuma
+        } else {
+            emaAlpha * measuredLuma + (1f - emaAlpha) * prevEma
+        }
         smoothedLuma = ema
 
         // Feed-forward sky rate: sky darkening (negative skyEvPerMin) means camera needs +EV
@@ -144,7 +203,6 @@ class HolyGrailRampEngine(
         }.coerceIn(-0.08f, 0.08f)
 
         val feedbackErrorEv = log2((targetLuma / ema).coerceIn(0.05f, 20f))
-        // Blend 35% predictive look-ahead into error only when feedback agrees in direction or is near edge
         val predictiveBoost = if (abs(alignedFeedForward) > 0.002f &&
             (feedbackErrorEv * alignedFeedForward >= 0f || abs(feedbackErrorEv) < deadbandEv)
         ) {
@@ -156,9 +214,9 @@ class HolyGrailRampEngine(
         }
 
         val combinedErrorEv = feedbackErrorEv + predictiveBoost
+        val absErr = abs(combinedErrorEv)
 
-        // Ignore small fluctuations inside deadband
-        if (abs(combinedErrorEv) < deadbandEv) {
+        if (absErr < deadbandEv) {
             confirmCounter = 0
             pendingSign = 0
             return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
@@ -166,13 +224,10 @@ class HolyGrailRampEngine(
 
         val desiredSign = if (combinedErrorEv > 0f) +1 else -1
 
-        // Strict monotonic direction lock for smooth sunset/sunrise ramps
-        if (direction == RampDirection.DAY_TO_NIGHT && desiredSign < 0) {
-            confirmCounter = 0
-            pendingSign = 0
-            return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
-        }
-        if (direction == RampDirection.NIGHT_TO_DAY && desiredSign > 0) {
+        // 4. SOFT DIRECTIONAL BIAS (prevents tiny sunset/sunrise hunting, but NEVER traps large real shifts!)
+        val isReverseDayToNight = direction == RampDirection.DAY_TO_NIGHT && desiredSign < 0
+        val isReverseNightToDay = direction == RampDirection.NIGHT_TO_DAY && desiredSign > 0
+        if ((isReverseDayToNight || isReverseNightToDay) && absErr < reverseOverrideEv) {
             confirmCounter = 0
             pendingSign = 0
             return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
@@ -185,20 +240,26 @@ class HolyGrailRampEngine(
             confirmCounter = 1
         }
 
-        // Faster confirmation (2 frames) during rapid twilight when Sky Brain confirms direction
-        val neededConfirm = if (abs(skyEvPerMin) >= 0.18f && (desiredSign * alignedFeedForward > 0f)) 2 else requiredConfirmFrames
+        // 5. 4-GEAR ADAPTIVE STEPPING (invisible micro-steps in twilight, rapid catch-up on big shifts)
+        val neededConfirm = when {
+            shiftAccepted || absErr >= 1.20f -> 1
+            absErr >= 0.70f -> 2
+            abs(skyEvPerMin) >= 0.18f && (desiredSign * alignedFeedForward > 0f) -> 2
+            else -> requiredConfirmFrames
+        }
 
         if (confirmCounter >= neededConfirm) {
-            val absErr = abs(combinedErrorEv)
-            val stepMagnitude = when {
-                absErr < 0.38f -> fineStepEv
-                absErr < 0.85f -> normalStepEv
-                else -> maxStepEv
+            val (stepMagnitude, nextCooldown, tag) = when {
+                absErr < 0.35f -> Triple(fineStepEv, settleCooldownFrames, "MICRO")
+                absErr < 0.85f -> Triple(normalStepEv, settleCooldownFrames, "SMOOTH")
+                absErr < 1.50f -> Triple(fastStepEv, 1, "FAST SYNC")
+                else -> Triple(rescueStepEv, 1, "AUTO CATCH-UP")
             }
             applyEvStep(desiredSign * stepMagnitude)
             predictiveAccumulatorEv = 0f
             confirmCounter = 0
-            cooldownRemaining = settleCooldownFrames
+            cooldownRemaining = nextCooldown
+            return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift, autoBrainTag = tag)
         }
 
         return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
@@ -211,6 +272,7 @@ class HolyGrailRampEngine(
         val prevIso = currentIso
 
         if (deltaEv > 0f) {
+            // Brighten: slow shutter first up to maxExposureNs, then raise ISO up to maxIso
             val candidateExp = (currentExposureNs * factor).roundToLong()
             if (currentExposureNs < effectiveMaxExpNs) {
                 if (candidateExp <= effectiveMaxExpNs) {
@@ -227,6 +289,7 @@ class HolyGrailRampEngine(
                     .coerceIn(effectiveBaseIso, effectiveMaxIso)
             }
         } else {
+            // Darken: drop ISO first down to baseIso (cleaner image!), then speed up shutter down to minExposureNs
             val candidateIso = (currentIso * factor).roundToInt()
             if (currentIso > effectiveBaseIso) {
                 if (candidateIso >= effectiveBaseIso) {
@@ -257,24 +320,16 @@ class HolyGrailRampEngine(
         sunEvBias: Float,
         highClipPct: Float,
         skyEvPerMin: Float = 0f,
-        intervalSec: Float = 4f
+        intervalSec: Float = 4f,
+        lowClipPct: Float = 0f
     ): ExposureParams {
-        if (direction == RampDirection.NONE || measuredLuma <= 0.1f) {
-            return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
-        }
-        if (highClipPct >= 1.5f && cooldownRemaining == 0) {
-            applyEvStep(-maxStepEv)
-            confirmCounter = 0
-            pendingSign = 0
-            cooldownRemaining = settleCooldownFrames
-            return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
-        }
-        val dynamicTarget = adaptiveTargetLuma(targetLuma, measuredLuma, nightEvBias, sunEvBias)
-        val errorEv = log2((dynamicTarget / measuredLuma).coerceIn(0.05f, 20f))
-        if (abs(errorEv) < deadbandEv) {
-            return ExposureParams(currentExposureNs, currentIso, cumulativeEvShift)
-        }
-        return onFrameMeasured(measuredLuma, skyEvPerMin, intervalSec)
+        return onFrameMeasured(
+            measuredLuma = measuredLuma,
+            skyEvPerMin = skyEvPerMin,
+            intervalSec = intervalSec,
+            highClipPct = highClipPct,
+            lowClipPct = lowClipPct
+        )
     }
 
     companion object {

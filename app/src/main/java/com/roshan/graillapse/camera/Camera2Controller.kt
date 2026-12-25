@@ -34,7 +34,9 @@ data class CaptureFrameResult(
     val timestampNs: Long,
     val actualExposureNs: Long,
     val actualIso: Int,
-    val measuredLuma: Float
+    val measuredLuma: Float,
+    val highClipPct: Float = 0f,
+    val lowClipPct: Float = 0f
 )
 
 /**
@@ -497,12 +499,13 @@ class Camera2Controller(private val context: Context) {
             val actualIso = res.get(CaptureResult.SENSOR_SENSITIVITY) ?: shot.requestedIso
             val ts = res.get(CaptureResult.SENSOR_TIMESTAMP) ?: System.nanoTime()
 
-            // For long exposures (> 0.5s), meter the REAL captured JPEG instead of the 500ms-capped preview
-            val accurateLuma = if (actualExp > 500_000_000L) {
-                val reading = LumaMeter.measureFromJpegBytes(jpeg, zone = meterZone)
+            // Always meter the REAL captured JPEG (fast ~4ms at 1/8 scale) so luma + Zebra highClipPct
+            // + shadow lowClipPct always reflect the exact saved frame, never a capped preview.
+            val reading = LumaMeter.measureFromJpegBytes(jpeg, zone = meterZone)
+            val accurateLuma = if (reading.trimmedMeanY > 0.5f) {
                 _liveLuma.value = reading.trimmedMeanY
                 _liveHistogram.value = reading.bins24
-                if (reading.trimmedMeanY > 0.5f) reading.trimmedMeanY else shot.lumaSnapshot
+                reading.trimmedMeanY
             } else {
                 shot.lumaSnapshot
             }
@@ -514,7 +517,9 @@ class Camera2Controller(private val context: Context) {
                     timestampNs = ts,
                     actualExposureNs = actualExp,
                     actualIso = actualIso,
-                    measuredLuma = accurateLuma
+                    measuredLuma = accurateLuma,
+                    highClipPct = reading.highClipPct,
+                    lowClipPct = reading.lowClipPct
                 )
             )
         }

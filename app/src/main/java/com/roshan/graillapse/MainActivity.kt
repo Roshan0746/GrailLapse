@@ -536,7 +536,9 @@ private fun GrailLapseRoot(
                     val updated = ramp.onFrameMeasured(
                         measuredLuma = frame.measuredLuma,
                         skyEvPerMin = skyRate,
-                        intervalSec = (runConfig.intervalMs / 1000f).coerceAtLeast(1f)
+                        intervalSec = (runConfig.intervalMs / 1000f).coerceAtLeast(1f),
+                        highClipPct = frame.highClipPct,
+                        lowClipPct = frame.lowClipPct
                     )
                     shotsTaken += 1
                     shotIndex += 1
@@ -678,6 +680,7 @@ private fun GrailLapseRoot(
                         statusMessage = when {
                             tripodBumped -> "⚠ Tripod moved! Check framing • $shutterStr • ISO ${updated.iso}"
                             thermalLevel.shouldDimPreview -> "Thermal ${thermalLevel.label} — tap DIM to cool"
+                            updated.autoBrainTag.isNotEmpty() -> "${updated.autoBrainTag} • $shutterStr • ISO ${updated.iso}"
                             else -> "Capturing ${runConfig.presetId.name} • $shutterStr • ISO ${updated.iso}"
                         }
                     )
