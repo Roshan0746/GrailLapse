@@ -10,11 +10,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 
 /**
- * Machined 120Hz spring-detent click modifier (GPU graphicsLayer only, zero layout thrash).
+ * Machined 120Hz spring-detent click modifier (GPU graphicsLayer only, zero layout thrash)
+ * with hardware VibratorManager tactile feedback.
  */
 fun Modifier.bouncyClick(
     enabled: Boolean = true,
@@ -24,11 +24,12 @@ fun Modifier.bouncyClick(
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val hapticFeedback = LocalHapticFeedback.current
+    val view = LocalView.current
+    val hapticsEnabled = LocalHapticsEnabled.current
 
     LaunchedEffect(isPressed) {
-        if (isPressed && enabled && haptic) {
-            runCatching { hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        if (isPressed && enabled && haptic && hapticsEnabled) {
+            GrailHaptics.tick(view)
         }
     }
 

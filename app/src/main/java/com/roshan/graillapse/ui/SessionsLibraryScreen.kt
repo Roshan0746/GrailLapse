@@ -56,6 +56,7 @@ import com.roshan.graillapse.engine.SessionSummary
 import com.roshan.graillapse.studio.ExportQueueState
 import com.roshan.graillapse.ui.components.ExportQueueBanner
 import com.roshan.graillapse.ui.components.bouncyClick
+import com.roshan.graillapse.ui.components.grailSpecularCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -263,9 +264,7 @@ private fun SessionCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(LibWell)
-            .border(1.dp, LibBorder, RoundedCornerShape(22.dp))
+            .grailSpecularCard(cornerRadius = 22.dp, surfaceColor = LibWell, topBorderAlpha = 0.16f)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

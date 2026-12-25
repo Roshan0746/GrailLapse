@@ -34,8 +34,6 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -468,16 +466,12 @@ fun CubeLutSelectorCard(
                         color = CsSky
                     )
                 }
-                Slider(
+                GrailCinemaSlider(
                     value = lutStrength,
                     onValueChange = onStrengthChange,
                     valueRange = 0f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = CsSky,
-                        activeTrackColor = CsSky,
-                        inactiveTrackColor = CsTrack
-                    ),
-                    modifier = Modifier.height(26.dp)
+                    accentColor = CsSky,
+                    hapticDetents = 20
                 )
             }
         }

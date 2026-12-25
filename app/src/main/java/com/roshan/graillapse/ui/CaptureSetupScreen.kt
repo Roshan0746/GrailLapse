@@ -23,8 +23,11 @@ import android.view.Surface
 import android.view.TextureView
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -34,6 +37,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
@@ -79,6 +83,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -100,9 +105,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -123,7 +127,11 @@ import com.roshan.graillapse.engine.SessionConfig
 import com.roshan.graillapse.engine.SkySnapshot
 import com.roshan.graillapse.engine.ShutterStops
 import com.roshan.graillapse.engine.ThermalStateLevel
+import com.roshan.graillapse.ui.components.GrailCinemaSlider
+import com.roshan.graillapse.ui.components.GrailHaptics
+import com.roshan.graillapse.ui.components.LocalHapticsEnabled
 import com.roshan.graillapse.ui.components.OledStealthOverlay
+import com.roshan.graillapse.ui.components.SessionEstimatorBar
 import com.roshan.graillapse.ui.components.SmoothTickRuler
 import com.roshan.graillapse.ui.components.CameraSkyPhasePill
 import com.roshan.graillapse.ui.components.DirectFramesInputDialog
@@ -132,6 +140,8 @@ import com.roshan.graillapse.ui.components.StarFocusMeterHud
 import com.roshan.graillapse.ui.components.TapToPreviewCenterPill
 import com.roshan.graillapse.ui.components.TestExposureCountdown
 import com.roshan.graillapse.ui.components.bouncyClick
+import com.roshan.graillapse.ui.components.grailFrostedGlass
+import com.roshan.graillapse.ui.components.grailSpecularCard
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GrailColors
 import kotlinx.coroutines.delay
@@ -293,12 +303,13 @@ fun CaptureSetupScreen(
     var loupeZoomLevel by remember { mutableStateOf(5) } // 5x or 10x
     var loupeBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var focusPeakingOn by remember { mutableStateOf(false) }
-    val horizonHaptic = LocalHapticFeedback.current
-    val isHorizonLevel = kotlin.math.abs(rollDegrees) <= 0.35f
+    val setupView = LocalView.current
+    val setupHapticsEnabled = LocalHapticsEnabled.current
+    val isHorizonLevel = kotlin.math.abs(rollDegrees) <= 0.40f
     var prevHorizonLevel by remember { mutableStateOf(false) }
     LaunchedEffect(isHorizonLevel) {
-        if (isHorizonLevel && !prevHorizonLevel) {
-            runCatching { horizonHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        if (isHorizonLevel && !prevHorizonLevel && setupHapticsEnabled) {
+            GrailHaptics.tick(setupView)
         }
         prevHorizonLevel = isHorizonLevel
     }
@@ -579,14 +590,12 @@ fun CaptureSetupScreen(
         Column(
             modifier = mod
                 .heightIn(max = if (isLandscape) (configuration.screenHeightDp - 102).coerceAtLeast(258).dp else 440.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .grailSpecularCard(cornerRadius = 22.dp, surfaceColor = Color(0xEB15171B), topBorderAlpha = 0.16f)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .background(Color(0xFF17181B))
-                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(
                     horizontal = 14.dp,
@@ -608,6 +617,12 @@ fun CaptureSetupScreen(
                 MetricCol("DURATION", if (config.targetShots > 0) "${estShootMinutes}m" else "∞", Color.White)
                 MetricCol("60FPS CLIP", if (config.targetShots > 0) String.format(Locale.US, "%.1fs", playback60Sec) else "∞", Color(0xFF22C55E))
             }
+
+            SessionEstimatorBar(
+                intervalMs = config.intervalMs,
+                targetShots = config.targetShots,
+                captureRaw = config.captureRaw
+            )
 
             IntervalTrafficBanner(intervalMs = config.intervalMs, startExposureNs = config.startExposureNs)
 
@@ -712,14 +727,12 @@ fun CaptureSetupScreen(
         Column(
             modifier = mod
                 .heightIn(max = if (isLandscape) (configuration.screenHeightDp - 102).coerceAtLeast(258).dp else 440.dp)
-                .clip(RoundedCornerShape(22.dp))
+                .grailSpecularCard(cornerRadius = 22.dp, surfaceColor = Color(0xEB15171B), topBorderAlpha = 0.16f)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {}
                 )
-                .background(Color(0xFF17181B))
-                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(20.dp))
                 .verticalScroll(rememberScrollState())
                 .padding(
                     horizontal = 12.dp,
@@ -727,8 +740,17 @@ fun CaptureSetupScreen(
                 ),
             verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 10.dp)
         ) {
-            // Single Ultra-Smooth 120fps Canvas DSLR Tick Ruler!
-            when (activeCamTab) {
+            // Single Ultra-Smooth 120fps Canvas DSLR Tick Ruler with AnimatedContent morph!
+            AnimatedContent(
+                targetState = activeCamTab,
+                transitionSpec = {
+                    (fadeIn(tween(170, easing = FastOutSlowInEasing)) + scaleIn(tween(190), initialScale = 0.98f)) togetherWith
+                        fadeOut(tween(110))
+                },
+                label = "camTabMorph"
+            ) { camTab ->
+                Column(verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 10.dp)) {
+            when (camTab) {
                 CameraParamTab.SHUTTER -> {
                     SmoothTickRuler(
                         valueText = "${ExposureFormat.formatShutter(config.startExposureNs)}${if (isTrailing) "  ⚠>${ruleMaxSec}s" else ""}",
@@ -817,14 +839,15 @@ fun CaptureSetupScreen(
                                 color = Color(0xFF7DD3FC)
                             )
                         }
-                        androidx.compose.material3.Slider(
+                        GrailCinemaSlider(
                             value = config.nightEvBias,
                             onValueChange = {
                                 dirtySettings = true
                                 onUpdateConfig(config.copy(nightEvBias = (it * 10f).roundToInt() / 10f))
                             },
                             valueRange = -1.5f..1.5f,
-                            modifier = Modifier.fillMaxWidth().height(26.dp)
+                            accentColor = Color(0xFF7DD3FC),
+                            hapticDetents = 30
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -844,14 +867,15 @@ fun CaptureSetupScreen(
                                 color = Color(0xFFFCD34D)
                             )
                         }
-                        androidx.compose.material3.Slider(
+                        GrailCinemaSlider(
                             value = config.sunEvBias,
                             onValueChange = {
                                 dirtySettings = true
                                 onUpdateConfig(config.copy(sunEvBias = (it * 10f).roundToInt() / 10f))
                             },
                             valueRange = -1.5f..1.5f,
-                            modifier = Modifier.fillMaxWidth().height(26.dp)
+                            accentColor = Color(0xFFFCD34D),
+                            hapticDetents = 30
                         )
                         EvCoordinatedHint(config = config, liveLuma = liveLuma)
                     }
@@ -1034,6 +1058,8 @@ fun CaptureSetupScreen(
                     }
                 }
             }
+                }
+            }
 
             // Parameter tabs live in the matte hardware center ring above this recessed bay
         }
@@ -1044,9 +1070,7 @@ fun CaptureSetupScreen(
         Column(
             modifier = mod
                 .heightIn(max = if (isLandscape) (configuration.screenHeightDp - 102).coerceAtLeast(258).dp else 460.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xE00A0A0E))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                .grailFrostedGlass(cornerRadius = 22.dp, topColor = Color(0xE8171920), bottomColor = Color(0xF20A0B0E))
                 .verticalScroll(rememberScrollState())
                 .padding(if (isLandscape) 10.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
@@ -1205,12 +1229,19 @@ fun CaptureSetupScreen(
                         drawLine(lineC, Offset(0f, 2f * h / 3f), Offset(w, 2f * h / 3f), 1f)
                         val levelColor = when {
                             tripodBumped -> Color(0xFFD62218)
-                            abs(rollDegrees) < 1.2f -> Color(0xFF22C55E)
-                            else -> Color.White.copy(alpha = 0.65f)
+                            abs(rollDegrees) < 0.8f -> Color(0xFF22C55E)
+                            else -> Color.White.copy(alpha = 0.72f)
+                        }
+                        // Fixed center horizon reference ticks
+                        drawLine(Color.White.copy(alpha = 0.30f), Offset(w * 0.40f, h / 2f), Offset(w * 0.415f, h / 2f), 1.5f)
+                        drawLine(Color.White.copy(alpha = 0.30f), Offset(w * 0.585f, h / 2f), Offset(w * 0.60f, h / 2f), 1.5f)
+                        if (abs(rollDegrees) < 0.8f && !tripodBumped) {
+                            drawCircle(Color(0x3322C55E), radius = 12f, center = Offset(w / 2f, h / 2f))
                         }
                         rotate(degrees = -rollDegrees, pivot = Offset(w / 2f, h / 2f)) {
-                            drawLine(levelColor, Offset(w * 0.42f, h / 2f), Offset(w * 0.475f, h / 2f), 2f)
-                            drawLine(levelColor, Offset(w * 0.525f, h / 2f), Offset(w * 0.58f, h / 2f), 2f)
+                            drawLine(levelColor, Offset(w * 0.425f, h / 2f), Offset(w * 0.478f, h / 2f), 2.4f)
+                            drawLine(levelColor, Offset(w * 0.522f, h / 2f), Offset(w * 0.575f, h / 2f), 2.4f)
+                            drawCircle(levelColor, radius = 3.2f, center = Offset(w / 2f, h / 2f))
                         }
                     }
                 }
@@ -1649,11 +1680,28 @@ fun CaptureSetupScreen(
     }
 
     // ==================== MAIN MATTE HARDWARE CHASSIS ====================
+    val anyModalOpen = presetsOpen || preShootConfirmOpen || framesDialogOpen
+    val modalBlurRadius by animateDpAsState(
+        targetValue = if (anyModalOpen) 14.dp else 0.dp,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "modalBackdropBlur"
+    )
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (anyModalOpen) 0.36f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "modalScrimAlpha"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E0F11))
+            .background(Color(0xFF0A0B0D))
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (modalBlurRadius > 0.5.dp) Modifier.blur(modalBlurRadius) else Modifier)
+        ) {
         if (!isLandscape) {
             // PORTRAIT MATTE HARDWARE CAMERA CHASSIS (Top Bar -> Inset Viewfinder -> SS/ISO/EV/WB/MF Ring -> Recessed Dial Bay -> Matte Red Stadium Shutter)
             Column(
@@ -1727,6 +1775,22 @@ fun CaptureSetupScreen(
                     )
                 }
             }
+        }
+        }
+
+        if (scrimAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = scrimAlpha))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        presetsOpen = false
+                        preShootConfirmOpen = false
+                    }
+            )
         }
 
         // 5. PRESETS SHEET (120Hz Spring Bounce!)
@@ -1930,15 +1994,14 @@ fun CaptureSetupScreen(
         AnimatedVisibility(
             visible = preShootConfirmOpen,
             modifier = Modifier.align(Alignment.Center).padding(22.dp),
-            enter = fadeIn(),
-            exit = fadeOut()
+            enter = fadeIn(tween(170)) + scaleIn(spring(dampingRatio = 0.65f, stiffness = 480f), initialScale = 0.90f),
+            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.94f)
         ) {
             Column(
                 modifier = Modifier
                     .width(326.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xF00A0A0E))
-                    .border(1.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(24.dp))
+                    .grailFrostedGlass(cornerRadius = 24.dp, topColor = Color(0xEB181B22), bottomColor = Color(0xF50A0B0E))
+                    .border(1.dp, accent.copy(alpha = 0.60f), RoundedCornerShape(24.dp))
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -2227,14 +2290,16 @@ private fun StatusStrip(dotColor: Color, text: String) {
 private fun ShutterButton(ringColor: Color, coreColor: Color, onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val view = LocalView.current
+    val hapticsEnabled = LocalHapticsEnabled.current
     val pillScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.48f, stiffness = 540f),
+        targetValue = if (isPressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.46f, stiffness = 540f),
         label = "matteShutterScale"
     )
     val dotScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.80f else 1f,
-        animationSpec = spring(dampingRatio = 0.44f, stiffness = 520f),
+        targetValue = if (isPressed) 0.78f else 1f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = 520f),
         label = "matteDotScale"
     )
     val matteFill by animateColorAsState(
@@ -2251,12 +2316,25 @@ private fun ShutterButton(ringColor: Color, coreColor: Color, onClick: () -> Uni
                 scaleY = pillScale
             }
             .clip(RoundedCornerShape(999.dp))
-            .background(matteFill)
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(matteFill, Color(0xFFAB1911))
+                )
+            )
+            .border(
+                1.dp,
+                Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
+                ),
+                RoundedCornerShape(999.dp)
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    if (hapticsEnabled) GrailHaptics.confirm(view)
+                    onClick()
+                }
             ),
         contentAlignment = Alignment.Center
     ) {

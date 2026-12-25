@@ -31,8 +31,6 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +52,7 @@ import com.roshan.graillapse.BuildConfig
 import com.roshan.graillapse.engine.AppSettings
 import com.roshan.graillapse.engine.ExportCodec
 import com.roshan.graillapse.engine.ExportResolution
+import com.roshan.graillapse.ui.components.GrailCinemaSlider
 import com.roshan.graillapse.ui.components.GrailHairlineDivider
 import com.roshan.graillapse.ui.components.GrailHaptics
 import com.roshan.graillapse.ui.components.PhysicsSwitch
@@ -284,7 +283,18 @@ fun SettingsScreen(
                     subtitle = "Crisp hardware ticks on dials, toggles & shutter.",
                     checked = settings.hapticFeedbackEnabled,
                     accent = SetEmerald
-                ) { onUpdateSettings(settings.copy(hapticFeedbackEnabled = it)) }
+                ) {
+                    if (it) GrailHaptics.confirm(view)
+                    onUpdateSettings(settings.copy(hapticFeedbackEnabled = it))
+                }
+                SettingsActionButton(
+                    label = "TEST HARDWARE HAPTIC",
+                    color = SetAmber,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    GrailHaptics.confirm(view)
+                    statusBanner = "Hardware haptic pulse triggered"
+                }
                 GrailHairlineDivider()
                 SettingsChipRow(
                     label = "OLED STEALTH DIM",
@@ -375,16 +385,12 @@ fun SettingsScreen(
                             color = SetSky
                         )
                     }
-                    Slider(
+                    GrailCinemaSlider(
                         value = settings.defaultDeflickerStrength,
                         onValueChange = { onUpdateSettings(settings.copy(defaultDeflickerStrength = it)) },
                         valueRange = 0f..1f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = SetSky,
-                            activeTrackColor = SetSky,
-                            inactiveTrackColor = SetTrack
-                        ),
-                        modifier = Modifier.height(26.dp)
+                        accentColor = SetSky,
+                        hapticDetents = 20
                     )
                 }
                 GrailHairlineDivider()

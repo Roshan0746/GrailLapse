@@ -27,9 +27,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -64,7 +63,9 @@ fun SoloScrubRuler(
     val latestIndex by rememberUpdatedState(clampedIndex)
     val latestOnChange by rememberUpdatedState(onIndexChange)
     val latestOnScrub by rememberUpdatedState(onScrubStateChanged)
-    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val latestHapticsEnabled by rememberUpdatedState(hapticsEnabled)
 
     var dragAccumPx by remember { mutableFloatStateOf(0f) }
     val stepPx = 42f
@@ -147,7 +148,7 @@ fun SoloScrubRuler(
                             if (deltaSteps != 0) {
                                 val next = (latestIndex + deltaSteps).coerceIn(0, values.lastIndex)
                                 if (next != latestIndex) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (latestHapticsEnabled) GrailHaptics.tick(view)
                                     latestOnChange(next)
                                 }
                                 dragAccumPx -= deltaSteps * stepPx

@@ -69,6 +69,9 @@ import com.roshan.graillapse.ui.components.OledStealthOverlay
 import com.roshan.graillapse.ui.components.PhysicsProgressBar
 import com.roshan.graillapse.ui.components.PulseDot
 import com.roshan.graillapse.ui.components.bouncyClick
+import com.roshan.graillapse.ui.components.grailAmbientShimmer
+import com.roshan.graillapse.ui.components.grailSpecularCard
+import com.roshan.graillapse.ui.components.grailStaggeredEntrance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -192,9 +195,8 @@ fun ActiveCaptureScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(CapWell)
-                                    .border(1.dp, CapBorder, RoundedCornerShape(18.dp))
+                                    .grailStaggeredEntrance(index = 1)
+                                    .grailSpecularCard(cornerRadius = 18.dp, surfaceColor = CapWell)
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
                                 ExposureDial(
@@ -261,9 +263,8 @@ fun ActiveCaptureScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(CapWell)
-                                .border(1.dp, CapBorder, RoundedCornerShape(20.dp))
+                                .grailStaggeredEntrance(index = 1)
+                                .grailSpecularCard(cornerRadius = 20.dp, surfaceColor = CapWell)
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
                             ExposureDial(
@@ -524,9 +525,18 @@ private fun CaptureHeroCard(state: RuntimeState, compact: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (compact) 20.dp else 26.dp))
-            .background(CapWell)
-            .border(1.dp, CapBorder, RoundedCornerShape(if (compact) 20.dp else 26.dp))
+            .grailStaggeredEntrance(index = 0)
+            .grailSpecularCard(
+                cornerRadius = if (compact) 20.dp else 26.dp,
+                surfaceColor = CapWell,
+                topBorderAlpha = 0.18f
+            )
+            .grailAmbientShimmer(
+                enabled = state.fsmState == CaptureFsmState.CAPTURING,
+                tint = CapVermilion,
+                alpha = 0.05f,
+                durationMs = 2800
+            )
             .padding(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 14.dp else 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -86,6 +87,7 @@ import com.roshan.graillapse.ui.SessionsLibraryScreen
 import com.roshan.graillapse.ui.SettingsScreen
 import com.roshan.graillapse.ui.SkyTimelineScreen
 import com.roshan.graillapse.ui.SplashScreen
+import com.roshan.graillapse.ui.components.LocalHapticsEnabled
 import com.roshan.graillapse.ui.theme.AstroRedLightWrapper
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GrailColors
@@ -897,6 +899,7 @@ private fun GrailLapseRoot(
         onDispose { }
     }
 
+    CompositionLocalProvider(LocalHapticsEnabled provides appSettings.hapticFeedbackEnabled) {
     AstroRedLightWrapper(enabled = astroRedMode) {
     AnimatedContent(
         targetState = route,
@@ -1339,6 +1342,7 @@ private fun GrailLapseRoot(
                 )
             }
         }
+    }
     }
     }
 }

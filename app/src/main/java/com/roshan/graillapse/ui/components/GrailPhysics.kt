@@ -46,8 +46,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -120,7 +119,7 @@ fun OdometerText(
 }
 
 /**
- * Spring-smoothed liquid fill progress bar (GPU scaleX, zero layout thrash).
+ * Spring-smoothed liquid fill progress bar (GPU scaleX, zero layout thrash) with living shimmer sheen.
  */
 @Composable
 fun PhysicsProgressBar(
@@ -148,6 +147,7 @@ fun PhysicsProgressBar(
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(999.dp))
                 .background(color)
+                .grailAmbientShimmer(enabled = smoothFraction > 0.02f && smoothFraction < 0.995f, tint = Color.White, alpha = 0.25f, durationMs = 1500)
         )
     }
 }
@@ -165,7 +165,8 @@ fun PhysicsSwitch(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
+    val hapticsEnabled = LocalHapticsEnabled.current
 
     val trackColor by animateColorAsState(
         targetValue = if (checked) accentColor else Color(0xFF2B2D32),
@@ -196,7 +197,7 @@ fun PhysicsSwitch(
                 interactionSource = interactionSource,
                 indication = null
             ) {
-                runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                if (hapticsEnabled) GrailHaptics.tap(view)
                 onCheckedChange(!checked)
             },
         contentAlignment = Alignment.CenterStart
@@ -226,15 +227,14 @@ fun <T> SpringSegmentedTabs(
     modifier: Modifier = Modifier
 ) {
     val selectedIndex = items.indexOf(selectedItem).coerceAtLeast(0)
-    val haptic = LocalHapticFeedback.current
+    val view = LocalView.current
+    val hapticsEnabled = LocalHapticsEnabled.current
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(46.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xFF17181B))
-            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(999.dp))
+            .grailSpecularCard(cornerRadius = 999.dp, surfaceColor = Color(0xFF17181B), topBorderAlpha = 0.14f)
             .padding(4.dp)
     ) {
         val slotWidth = maxWidth / items.size.coerceAtLeast(1)
@@ -268,7 +268,7 @@ fun <T> SpringSegmentedTabs(
                             indication = null
                         ) {
                             if (!isSelected) {
-                                runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                if (hapticsEnabled) GrailHaptics.tap(view)
                                 onSelect(item)
                             }
                         },

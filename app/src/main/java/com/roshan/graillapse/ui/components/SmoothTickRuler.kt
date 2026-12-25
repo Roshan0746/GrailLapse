@@ -2,8 +2,11 @@ package com.roshan.graillapse.ui.components
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,11 +35,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,7 +56,7 @@ import kotlin.math.roundToInt
  * - True continuous momentum fling decay (zero jerky jumps)
  * - Pending-sync lock prevents external state echo from snapping back to 0.00 D on finger lift
  * - Major tick numeric labels drawn directly on Canvas (zero Compose recomposition)
- * - Subtle edge vignette fade + crisp center Red-Orange needle
+ * - Subtle edge vignette fade + crisp center Red-Orange needle + VibratorManager detents
  */
 @Composable
 fun SmoothTickRuler(
@@ -99,9 +102,17 @@ fun SmoothTickRuler(
 
     val latestOnChange by rememberUpdatedState(onValueChange)
     val latestLabelFormatter by rememberUpdatedState(labelFormatter)
-    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val latestHapticsEnabled by rememberUpdatedState(hapticsEnabled)
     val scope = rememberCoroutineScope()
     val valuePerPx = (majorTickStep / pxPerMajorTick).coerceAtLeast(0.00001f)
+
+    val pillScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.07f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 560f),
+        label = "rulerPillScale"
+    )
 
     val labelPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -119,11 +130,20 @@ fun SmoothTickRuler(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Crisp floating readout pill above the center needle
+        // Crisp floating frosted readout pill above the center needle
         Box(
             modifier = Modifier
+                .graphicsLayer {
+                    scaleX = pillScale
+                    scaleY = pillScale
+                }
                 .clip(RoundedCornerShape(10.dp))
-                .background(accentColor.copy(alpha = 0.20f))
+                .background(accentColor.copy(alpha = if (isDragging) 0.30f else 0.20f))
+                .border(
+                    1.dp,
+                    accentColor.copy(alpha = if (isDragging) 0.65f else 0.25f),
+                    RoundedCornerShape(10.dp)
+                )
                 .padding(horizontal = 10.dp, vertical = 3.dp)
         ) {
             Text(
@@ -142,7 +162,12 @@ fun SmoothTickRuler(
                 .fillMaxWidth()
                 .height(rulerHeight)
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color(0x66000000))
+                .background(Color(0x780A0B0E))
+                .border(
+                    1.dp,
+                    if (isDragging) accentColor.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
+                    RoundedCornerShape(14.dp)
+                )
                 .pointerInput(safeMin, safeMax, valuePerPx) {
                     val velocityTracker = VelocityTracker()
                     detectHorizontalDragGestures(
@@ -151,6 +176,7 @@ fun SmoothTickRuler(
                             isDragging = true
                             pendingLockUntilMs = System.currentTimeMillis() + 600L
                             velocityTracker.resetTracking()
+                            if (latestHapticsEnabled) GrailHaptics.tick(view)
                         },
                         onDragEnd = {
                             isDragging = false
@@ -175,7 +201,7 @@ fun SmoothTickRuler(
                                         val bucket = (next / hapticStep).toLong()
                                         if (bucket != lastHapticBucket) {
                                             lastHapticBucket = bucket
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            if (latestHapticsEnabled) GrailHaptics.tick(view)
                                         }
 
                                         val nowMs = System.currentTimeMillis()
@@ -209,7 +235,7 @@ fun SmoothTickRuler(
                             val bucket = (next / hapticStep).toLong()
                             if (bucket != lastHapticBucket) {
                                 lastHapticBucket = bucket
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (latestHapticsEnabled) GrailHaptics.tick(view)
                             }
 
                             val now = System.currentTimeMillis()

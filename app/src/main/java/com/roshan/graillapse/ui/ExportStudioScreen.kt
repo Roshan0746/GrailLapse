@@ -41,11 +41,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,12 +82,15 @@ import com.roshan.graillapse.engine.StarTrailMode
 import com.roshan.graillapse.studio.DeflickerAnalyzer
 import com.roshan.graillapse.studio.FrameStreamDecoder
 import com.roshan.graillapse.ui.components.CubeLutSelectorCard
+import com.roshan.graillapse.ui.components.GrailCinemaSlider
+import com.roshan.graillapse.ui.components.GrailHairlineDivider
 import com.roshan.graillapse.ui.components.GuideBanner
 import com.roshan.graillapse.ui.components.KeyframeDeflickerCurveEditor
 import com.roshan.graillapse.ui.components.PhysicsProgressBar
 import com.roshan.graillapse.ui.components.PhysicsSwitch
 import com.roshan.graillapse.ui.components.SpringSegmentedTabs
 import com.roshan.graillapse.ui.components.bouncyClick
+import com.roshan.graillapse.ui.components.grailAmbientShimmer
 import com.roshan.graillapse.ui.components.grailSpecularCard
 import com.roshan.graillapse.ui.components.grailStaggeredEntrance
 import kotlinx.coroutines.Dispatchers
@@ -706,16 +704,13 @@ private fun ExportPreviewWell(
                     letterSpacing = 0.8.sp,
                     color = ExpTextMuted
                 )
-                Slider(
+                GrailCinemaSlider(
                     value = scrubIndex.toFloat(),
-                    onValueChange = { onScrubChange(it.toInt()) },
+                    onValueChange = { onScrubChange(it.roundToInt()) },
                     valueRange = 0f..(frameCount - 1).toFloat(),
-                    modifier = Modifier.weight(1f),
-                    colors = SliderDefaults.colors(
-                        thumbColor = ExpTextPrimary,
-                        activeTrackColor = ExpTextPrimary,
-                        inactiveTrackColor = ExpActivePill
-                    )
+                    accentColor = ExpSky,
+                    hapticDetents = 30,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -1025,9 +1020,9 @@ private fun ExportStatusBlock(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(ExpWell)
+                .grailSpecularCard(cornerRadius = 22.dp, surfaceColor = ExpWell, topBorderAlpha = 0.24f)
                 .border(1.dp, ExpVermilion.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                .grailAmbientShimmer(enabled = true, tint = ExpVermilion, alpha = 0.08f)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1212,9 +1207,7 @@ private fun StudioSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(ExpWell)
-            .border(1.dp, ExpBorder, RoundedCornerShape(22.dp))
+            .grailSpecularCard(cornerRadius = 22.dp, surfaceColor = ExpWell)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1226,6 +1219,7 @@ private fun StudioSection(
             letterSpacing = 0.9.sp,
             color = ExpTextMuted
         )
+        GrailHairlineDivider()
         content()
     }
 }
@@ -1334,15 +1328,13 @@ private fun StudioSlider(
         }
         Spacer(modifier = Modifier.height(2.dp))
         Text(text = guide, fontSize = 10.sp, color = ExpTextMuted)
-        Slider(
+        Spacer(modifier = Modifier.height(4.dp))
+        GrailCinemaSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = onValueChange,
             valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = ExpTextPrimary,
-                activeTrackColor = ExpTextPrimary,
-                inactiveTrackColor = ExpActivePill
-            )
+            accentColor = ExpSky,
+            hapticDetents = 24
         )
     }
 }

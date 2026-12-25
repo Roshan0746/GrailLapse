@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -256,15 +254,12 @@ fun FocusSlider(
                 color = if (focusDiopters <= 0.02f) GrailColors.Green else HardwareTextPrimary
             )
         }
-        Slider(
+        GrailCinemaSlider(
             value = focusDiopters.coerceIn(0f, maxDiopters.coerceAtLeast(0.1f)),
             onValueChange = onValueChange,
             valueRange = 0f..maxDiopters.coerceAtLeast(0.1f),
-            colors = SliderDefaults.colors(
-                thumbColor = HardwareTextPrimary,
-                activeTrackColor = HardwareTextPrimary,
-                inactiveTrackColor = Color(0xFF2B2D32)
-            )
+            accentColor = GrailColors.Green,
+            hapticDetents = 24
         )
     }
 }
@@ -279,9 +274,7 @@ fun MiniLumaGraph(
         modifier = modifier
             .fillMaxWidth()
             .height(96.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(HardwareWellBg)
-            .border(1.dp, HardwareWellBorder, RoundedCornerShape(20.dp))
+            .grailSpecularCard(cornerRadius = 20.dp, surfaceColor = HardwareWellBg)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(
