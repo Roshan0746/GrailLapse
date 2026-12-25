@@ -174,6 +174,8 @@ data class RuntimeState(
     val predictiveEvRate: Float = 0f,
     val fgShotsCaptured: Int = 0,
     val fgGuardNote: String = "",
+    val latestFramePath: String = "",
+    val spikeFramesCount: Int = 0,
     val statusMessage: String = "Ready to lock focus and start."
 )
 
@@ -224,7 +226,8 @@ data class ExportSettings(
     val cometTailLength: Float = 0.72f, // 0.20..0.98 fade persistence
     val starBrightnessCutoff: Float = 0.16f, // 0.0..0.60 noise/light-pollution floor
     val starTrimStart: Int = 0, // skip bad starting frames
-    val starSoftFgMask: Boolean = true // softly lock ground below horizon
+    val starSoftFgMask: Boolean = true, // softly lock ground below horizon
+    val skipSpikeFrames: Boolean = true // auto-skip quarantined car/torch/flash spike frames
 )
 
 data class ExportProgress(

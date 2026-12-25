@@ -1,5 +1,7 @@
 package com.roshan.graillapse.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,15 +31,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,14 +89,17 @@ fun ActiveCaptureScreen(
     onStop: () -> Unit
 ) {
     var oledDimmed by remember { mutableStateOf(false) }
-    var autoDimArmed by remember { mutableStateOf(true) }
-
-    // True overnight OLED Blackout: auto-dims to 0% black 15s after capture starts
-    LaunchedEffect(state.fsmState, oledDimmed, autoDimArmed) {
-        if (state.fsmState == CaptureFsmState.CAPTURING && !oledDimmed && autoDimArmed) {
-            kotlinx.coroutines.delay(15_000L)
-            oledDimmed = true
-            autoDimArmed = false
+    var showLiveView by remember { mutableStateOf(false) }
+    val latestBmp by produceState<ImageBitmap?>(initialValue = null, key1 = state.latestFramePath, key2 = showLiveView) {
+        value = if (showLiveView && state.latestFramePath.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                    BitmapFactory.decodeFile(state.latestFramePath, opts)?.asImageBitmap()
+                }.getOrNull()
+            }
+        } else {
+            null
         }
     }
 
@@ -147,27 +157,103 @@ fun ActiveCaptureScreen(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(CapWell)
-                        .border(1.dp, CapBorder, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val lowResource = state.batteryPercent <= 15 || state.freeStorageMb < 500L
-                    Text(
-                        text = "BAT ${state.batteryPercent}%  •  ${state.freeStorageMb}MB",
-                        style = TextStyle(
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (showLiveView) CapSky.copy(alpha = 0.22f) else CapWell)
+                            .border(
+                                1.dp,
+                                if (showLiveView) CapSky.copy(alpha = 0.70f) else CapBorderActive,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .bouncyClick(pressedScale = 0.92f) { showLiveView = !showLiveView }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = if (showLiveView) "INFO" else "LIVE",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (lowResource) CapVermilion else CapTextMuted,
-                            fontFeatureSettings = "tnum"
+                            color = if (showLiveView) CapSky else CapTextPrimary
                         )
-                    )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(CapWell)
+                            .border(1.dp, CapBorder, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        val lowResource = state.batteryPercent <= 15 || state.freeStorageMb < 500L
+                        Text(
+                            text = "BAT ${state.batteryPercent}%",
+                            style = TextStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (lowResource) CapVermilion else CapTextMuted,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
                 }
             }
 
+            if (showLiveView) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 12.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(CapWell)
+                        .border(1.dp, CapBorderActive, RoundedCornerShape(24.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = latestBmp
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = "Latest captured frame",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Text(
+                            text = "Waiting for first captured frame…",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = CapTextMuted
+                        )
+                    }
+                    val tStr = if (state.targetShots > 0) "${state.targetShots}" else "∞"
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xD90E0F11))
+                            .border(1.dp, CapBorderActive, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "${state.shotsCaptured}/$tStr • ${ExposureFormat.formatShutter(state.currentExposureNs)} • ISO ${state.currentIso} • Y ${state.currentLuma.toInt()}",
+                            style = TextStyle(
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CapTextPrimary,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
+                }
+            } else {
             // Hero Hardware Counter Well
             Column(
                 modifier = Modifier
@@ -365,6 +451,7 @@ fun ActiveCaptureScreen(
                         )
                     }
                 }
+            }
             }
 
             // Bottom Controls: Status + Remote + Pause + Flat Matte Vermilion STOP

@@ -53,7 +53,14 @@ object VideoExporter60 {
         }.asCoroutineDispatcher()
         return try {
             withContext(glDispatcher) {
-        val frames = store.listFrames(sessionId)
+        val allFrames = store.listFrames(sessionId)
+        val spikeSet = if (settings.skipSpikeFrames) store.readSpikeFrameIndices(sessionId) else emptySet()
+        val filteredFrames = if (spikeSet.isNotEmpty()) {
+            allFrames.filterIndexed { idx, _ -> (idx + 1) !in spikeSet }
+        } else {
+            allFrames
+        }
+        val frames = if (filteredFrames.size >= 2) filteredFrames else allFrames
         if (frames.isEmpty()) {
             return@withContext ExportProgress(
                 running = false,

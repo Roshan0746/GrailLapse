@@ -437,6 +437,7 @@ private fun GrailLapseRoot(
             var shotIndex = startFrameIndex
             var shotsTaken = startFrameIndex - 1
             var fgShotsTaken = 0
+            var spikeFramesCount = 0
             val startedAtMs = SystemClock.elapsedRealtime()
 
             if (runConfig.startDelaySec > 0 && startFrameIndex == 1) {
@@ -542,6 +543,12 @@ private fun GrailLapseRoot(
                     )
                     shotsTaken += 1
                     shotIndex += 1
+                    if (updated.isSpikeFrame) {
+                        spikeFramesCount += 1
+                        withContext(Dispatchers.IO) {
+                            sessionStore.appendSpikeFrame(runConfig.sessionId, shotsTaken, updated.spikeReason)
+                        }
+                    }
 
                     lumaHistory.add(frame.measuredLuma)
                     if (lumaHistory.size > 60) lumaHistory.removeAt(0)
@@ -677,6 +684,8 @@ private fun GrailLapseRoot(
                         predictiveEvRate = skyRate,
                         fgShotsCaptured = fgShotsTaken,
                         fgGuardNote = fgGuardNote,
+                        latestFramePath = savedFile.absolutePath,
+                        spikeFramesCount = spikeFramesCount,
                         statusMessage = when {
                             tripodBumped -> "⚠ Tripod moved! Check framing • $shutterStr • ISO ${updated.iso}"
                             thermalLevel.shouldDimPreview -> "Thermal ${thermalLevel.label} — tap DIM to cool"
@@ -994,7 +1003,9 @@ private fun GrailLapseRoot(
                     onToggleAstroRedMode = toggleAstroRedMode,
                     onStartCapture = {
                         cameraController.setAutoExposure(false)
+                        cameraController.setAutoFocus(false) // Auto-lock focus on REC start to prevent night AF hunting
                         val fresh = config.copy(
+                            awbLocked = if (config.wbKelvin == 0) true else config.awbLocked,
                             sessionId = sessionStore.generateSessionId(selectedPreset.id),
                             sessionName = "${selectedPreset.name} ${java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date())}"
                         )
@@ -1094,10 +1105,14 @@ private fun GrailLapseRoot(
                 val fgFrameCount: Int = remember(current.session.sessionId) {
                     sessionStore.listForegroundFrames(current.session.sessionId).size
                 }
+                val spikeFrameCount: Int = remember(current.session.sessionId) {
+                    sessionStore.readSpikeFrameIndices(current.session.sessionId).size
+                }
                 ExportStudioScreen(
                     session = current.session,
                     frameFiles = frameFiles,
                     fgFrameCount = fgFrameCount,
+                    spikeFrameCount = spikeFrameCount,
                     settings = exportSettings,
                     exportProgress = exportProgress,
                     onUpdateSettings = { exportSettings = it },

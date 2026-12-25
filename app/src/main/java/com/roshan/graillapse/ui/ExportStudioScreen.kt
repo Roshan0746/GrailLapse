@@ -111,6 +111,7 @@ fun ExportStudioScreen(
     session: SessionSummary,
     frameFiles: List<File>,
     fgFrameCount: Int = 0,
+    spikeFrameCount: Int = 0,
     settings: ExportSettings,
     exportProgress: ExportProgress,
     onUpdateSettings: (ExportSettings) -> Unit,
@@ -176,6 +177,56 @@ fun ExportStudioScreen(
             modeTag = if (activeTab == ExportStudioTab.STAR_TRAIL) settings.starTrailMode.label else null,
             onScrubChange = { scrubIndex = it }
         )
+
+        if (spikeFrameCount > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0x22F59E0B))
+                    .border(1.dp, Color(0x66F59E0B), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "⚠ $spikeFrameCount SPIKE FRAMES FLAGGED",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = Color(0xFFF59E0B)
+                    )
+                    Text(
+                        text = if (settings.skipSpikeFrames) "Auto-skipping car/torch/flash frames" else "Keeping all frames in export",
+                        fontSize = 10.sp,
+                        color = ExpTextMuted
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (settings.skipSpikeFrames) ExpEmerald.copy(alpha = 0.22f) else ExpWell)
+                        .border(
+                            1.dp,
+                            if (settings.skipSpikeFrames) ExpEmerald else ExpBorderActive,
+                            RoundedCornerShape(999.dp)
+                        )
+                        .bouncyClick {
+                            onUpdateSettings(settings.copy(skipSpikeFrames = !settings.skipSpikeFrames))
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = if (settings.skipSpikeFrames) "AUTO-SKIP" else "KEEP ALL",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.5.sp,
+                        color = if (settings.skipSpikeFrames) ExpEmerald else ExpTextPrimary
+                    )
+                }
+            }
+        }
 
         AnimatedContent(
             targetState = activeTab,

@@ -40,6 +40,28 @@ class SessionStore(private val context: Context) {
     fun manifestFile(sessionId: String): File = File(sessionDir(sessionId), "session.json")
     fun telemetryFile(sessionId: String): File = File(sessionDir(sessionId), "telemetry.csv")
     fun fgLogFile(sessionId: String): File = File(sessionDir(sessionId), "fg_log.csv")
+    fun spikeLogFile(sessionId: String): File = File(sessionDir(sessionId), "spikes.txt")
+
+    fun appendSpikeFrame(sessionId: String, frameIndex: Int, reason: String) {
+        val f = spikeLogFile(sessionId)
+        runCatching {
+            f.parentFile?.mkdirs()
+            BufferedWriter(FileWriter(f, true)).use { bw ->
+                bw.write("$frameIndex,$reason
+")
+            }
+        }
+    }
+
+    fun readSpikeFrameIndices(sessionId: String): Set<Int> {
+        val f = spikeLogFile(sessionId)
+        if (!f.exists()) return emptySet()
+        return runCatching {
+            f.readLines()
+                .mapNotNull { line -> line.substringBefore(',').trim().toIntOrNull() }
+                .toSet()
+        }.getOrDefault(emptySet())
+    }
 
     fun createOrOpenSession(config: SessionConfig): File {
         val dir = sessionDir(config.sessionId).apply { mkdirs() }

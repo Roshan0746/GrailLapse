@@ -49,7 +49,14 @@ object StarTrailProcessor {
             return@withContext exportCleanPlateJpg(context, store, sessionId, settings, onProgress)
         }
 
-        val allFrames = store.listFrames(sessionId)
+        val rawFrames = store.listFrames(sessionId)
+        val spikeSet = if (settings.skipSpikeFrames) store.readSpikeFrameIndices(sessionId) else emptySet()
+        val cleanFrames = if (spikeSet.isNotEmpty()) {
+            rawFrames.filterIndexed { idx, _ -> (idx + 1) !in spikeSet }
+        } else {
+            rawFrames
+        }
+        val allFrames = if (cleanFrames.size >= 2) cleanFrames else rawFrames
         val trim = settings.starTrimStart.coerceIn(0, (allFrames.size - 1).coerceAtLeast(0))
         val frames = if (trim > 0 && trim < allFrames.size) allFrames.drop(trim) else allFrames
         if (frames.isEmpty()) {
@@ -259,7 +266,14 @@ object StarTrailProcessor {
             return@withContext exportCleanPlateJpg(context, store, sessionId, settings, onProgress)
         }
 
-        val allFrames = store.listFrames(sessionId)
+        val rawFrames = store.listFrames(sessionId)
+        val spikeSet = if (settings.skipSpikeFrames) store.readSpikeFrameIndices(sessionId) else emptySet()
+        val cleanFrames = if (spikeSet.isNotEmpty()) {
+            rawFrames.filterIndexed { idx, _ -> (idx + 1) !in spikeSet }
+        } else {
+            rawFrames
+        }
+        val allFrames = if (cleanFrames.size >= 2) cleanFrames else rawFrames
         val trim = settings.starTrimStart.coerceIn(0, (allFrames.size - 1).coerceAtLeast(0))
         val frames = if (trim > 0 && trim < allFrames.size) allFrames.drop(trim) else allFrames
         if (frames.isEmpty()) {
@@ -376,7 +390,14 @@ object StarTrailProcessor {
         settings: ExportSettings,
         onProgress: (ExportProgress) -> Unit
     ): ExportProgress = withContext(Dispatchers.Default) {
-        val allFrames = store.listFrames(sessionId)
+        val rawFrames = store.listFrames(sessionId)
+        val spikeSet = if (settings.skipSpikeFrames) store.readSpikeFrameIndices(sessionId) else emptySet()
+        val cleanFrames = if (spikeSet.isNotEmpty()) {
+            rawFrames.filterIndexed { idx, _ -> (idx + 1) !in spikeSet }
+        } else {
+            rawFrames
+        }
+        val allFrames = if (cleanFrames.size >= 2) cleanFrames else rawFrames
         val trim = settings.starTrimStart.coerceIn(0, (allFrames.size - 1).coerceAtLeast(0))
         val frames = if (trim > 0 && trim < allFrames.size) allFrames.drop(trim) else allFrames
         if (frames.size < 3) {

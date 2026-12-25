@@ -52,8 +52,14 @@ class ZeroDriftScheduler(
         exposureNs: Long,
         captureCompletedAtMs: Long = SystemClock.elapsedRealtime()
     ) {
-        val exposureMs = (exposureNs / 1_000_000L) + safetyWriteBufferMs
-        val desiredInterval = maxOf(baseIntervalMs, exposureMs)
+        val rawExpMs = exposureNs / 1_000_000L
+        val exposureMs = rawExpMs + safetyWriteBufferMs
+        val proactiveBufferMs = if (rawExpMs > (effectiveIntervalMs * 0.72).toLong()) {
+            rawExpMs + 1_200L
+        } else {
+            exposureMs
+        }
+        val desiredInterval = maxOf(baseIntervalMs, exposureMs, proactiveBufferMs)
 
         if (desiredInterval > effectiveIntervalMs) {
             effectiveIntervalMs = desiredInterval
