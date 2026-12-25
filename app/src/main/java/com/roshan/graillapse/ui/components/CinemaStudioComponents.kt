@@ -656,8 +656,9 @@ fun ExportQueueBanner(
         }
 
         PhysicsProgressBar(
-            progress = progressAnim,
-            accentColor = if (state.isProcessing) CsSky else CsEmerald,
+            fraction = progressAnim,
+            color = if (state.isProcessing) CsSky else CsEmerald,
+            trackColor = CsTrack,
             modifier = Modifier.fillMaxWidth()
         )
     }
