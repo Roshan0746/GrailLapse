@@ -116,6 +116,7 @@ import com.roshan.graillapse.ui.components.SmoothTickRuler
 import com.roshan.graillapse.ui.components.CameraSkyPhasePill
 import com.roshan.graillapse.ui.components.DirectFramesInputDialog
 import com.roshan.graillapse.ui.components.FramesControlRow
+import com.roshan.graillapse.ui.components.StarFocusMeterHud
 import com.roshan.graillapse.ui.components.TapToPreviewCenterPill
 import com.roshan.graillapse.ui.components.TestExposureCountdown
 import com.roshan.graillapse.ui.components.bouncyClick
@@ -186,6 +187,8 @@ fun CaptureSetupScreen(
     onTapToFocus: (Float, Float) -> Unit = { _, _ -> },
     skySnapshot: SkySnapshot? = null,
     onOpenSkyTimeline: () -> Unit = {},
+    astroRedMode: Boolean = false,
+    onToggleAstroRedMode: () -> Unit = {},
     onStartCapture: () -> Unit
 ) {
     val context = LocalContext.current
@@ -278,6 +281,36 @@ fun CaptureSetupScreen(
     var loupeZoomLevel by remember { mutableStateOf(5) } // 5x or 10x
     var loupeBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var focusPeakingOn by remember { mutableStateOf(false) }
+    var starFocusSharpPct by remember { mutableIntStateOf(0) }
+    var starFocusPeakPct by remember { mutableIntStateOf(0) }
+    var starFocusFwhmPx by remember { mutableFloatStateOf(9.9f) }
+    var starFocusTackSharp by remember { mutableStateOf(false) }
+    LaunchedEffect(activeCamTab, textureViewRef) {
+        if (activeCamTab != CameraParamTab.FOCUS) return@LaunchedEffect
+        while (activeCamTab == CameraParamTab.FOCUS) {
+            val tv = textureViewRef
+            if (tv != null && tv.isAvailable && tv.width > 40 && tv.height > 40) {
+                val snap = runCatching { tv.getBitmap(240, 180) }.getOrNull()
+                if (snap != null) {
+                    val cw = (snap.width / 3).coerceAtLeast(32)
+                    val ch = (snap.height / 3).coerceAtLeast(32)
+                    val cx = ((snap.width - cw) / 2).coerceAtLeast(0)
+                    val cy = ((snap.height - ch) / 2).coerceAtLeast(0)
+                    val crop = runCatching { Bitmap.createBitmap(snap, cx, cy, cw, ch) }.getOrNull()
+                    if (crop != null) {
+                        val m = withContext(Dispatchers.Default) { FocusPeakingEngine.analyzeStarFocus(crop) }
+                        starFocusSharpPct = m.sharpnessPct
+                        if (m.sharpnessPct > starFocusPeakPct) starFocusPeakPct = m.sharpnessPct
+                        starFocusFwhmPx = m.fwhmPx
+                        starFocusTackSharp = m.tackSharp
+                        crop.recycle()
+                    }
+                    snap.recycle()
+                }
+            }
+            kotlinx.coroutines.delay(420L)
+        }
+    }
     var peakOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var loupePeakBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var focusSharpnessPct by remember { mutableStateOf(0) }
@@ -1200,6 +1233,24 @@ fun CaptureSetupScreen(
                 )
             }
 
+            // Star Focus Sharpness Meter HUD (live FWHM + Peak-Hold in MF mode)
+            AnimatedVisibility(
+                visible = activeCamTab == CameraParamTab.FOCUS && !testPreviewOpen && !presetsOpen && !stealthOpen,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 10.dp),
+                enter = fadeIn(tween(140)),
+                exit = fadeOut(tween(110))
+            ) {
+                StarFocusMeterHud(
+                    sharpnessPct = starFocusSharpPct,
+                    peakHoldPct = starFocusPeakPct,
+                    fwhmPx = starFocusFwhmPx,
+                    tackSharp = starFocusTackSharp,
+                    onResetPeak = { starFocusPeakPct = starFocusSharpPct }
+                )
+            }
+
             // Sky Brain Live Phase Pill + 10s auto-minimizing Next-Event Mini-Log
             if (skySnapshot != null && !(focusZoomActive && loupePlaced && activeCamTab == CameraParamTab.FOCUS)) {
                 CameraSkyPhasePill(
@@ -1408,6 +1459,13 @@ fun CaptureSetupScreen(
                     sizeDp = 30,
                     activeRotationDeg = -22f,
                     onClick = { stealthOpen = true }
+                )
+                GlassCircle(
+                    text = "◉",
+                    active = astroRedMode,
+                    accent = Color(0xFFD62218),
+                    sizeDp = 30,
+                    onClick = onToggleAstroRedMode
                 )
             }
 

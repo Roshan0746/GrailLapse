@@ -7,12 +7,6 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.WindowManager
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -57,17 +51,14 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
- * Dual-State Minimal OLED Stealth HUD (v3.10.0 — Zero Proximity Drain):
- * - Idle state: ultra-minimal boxless floating text line (no border/card) at 1% night / 6% day brightness
- *   with wide orbital burn-in protection drift.
- * - Single-tap state: expands smoothly to full telemetry on pure black OLED with boosted brightness
- *   and auto-collapses back to the minimal floating strip after 25 seconds.
- * - Long-press anywhere: wakes full bright camera preview.
+ * OLED Burn-In Safe Drifting Stealth Mode (v5.5.0 — True 0-nit #000000 Black):
+ * - Idle state: pure #000000 OLED black with a single ultra-dim telemetry strip
+ *   (`412/1500 • 4.0s • 82%`) that shifts discreetly across a 9-point safe grid
+ *   every 60 seconds (zero continuous GPU animation drain, zero OLED burn-in!).
+ * - Single-tap: expands full dim telemetry on pure black OLED (auto-collapses in 25s).
+ * - Double-tap OR Long-press anywhere: wakes full camera HUD immediately.
  */
 @Composable
 fun OledStealthOverlay(
@@ -87,7 +78,7 @@ fun OledStealthOverlay(
     storageText: String = "--",
     lateCountText: String = "0",
     progressFraction: Float? = null,
-    accentColor: Color = Color(0xFFFF4D1A),
+    accentColor: Color = Color(0xFFD62218),
     onWake: () -> Unit
 ) {
     val view = LocalView.current
@@ -96,14 +87,14 @@ fun OledStealthOverlay(
     var expanded by remember { mutableStateOf(false) }
     var collapseRemainingSec by remember { mutableIntStateOf(0) }
     var expandSeq by remember { mutableIntStateOf(0) }
-    var ambientLux by remember { mutableFloatStateOf(5f) } // night-safe default
+    var ambientLux by remember { mutableFloatStateOf(5f) }
 
     val isDaylight = ambientLux >= 20f
-    val idleBrightness = if (isDaylight) 0.06f else 0.01f
-    val expandedBrightness = if (isDaylight) 0.45f else 0.24f
+    val idleBrightness = if (isDaylight) 0.05f else 0.01f
+    val expandedBrightness = if (isDaylight) 0.42f else 0.22f
     val targetBrightness = if (expanded) expandedBrightness else idleBrightness
 
-    // Auto-collapse timer (25s) back to ultra-minimal floating strip
+    // Auto-collapse timer (25s) back to 0-nit drifting strip
     LaunchedEffect(expandSeq, expanded) {
         if (!expanded) {
             collapseRemainingSec = 0
@@ -117,7 +108,7 @@ fun OledStealthOverlay(
         collapseRemainingSec = 0
     }
 
-    // Ambient light sensor ONLY (proximity sensor completely removed for zero battery drain)
+    // Ambient light sensor ONLY (zero proximity sensor)
     DisposableEffect(context) {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor = sm.getDefaultSensor(Sensor.TYPE_LIGHT)
@@ -135,7 +126,6 @@ fun OledStealthOverlay(
         onDispose { sm.unregisterListener(listener) }
     }
 
-    // Smooth hardware brightness update
     LaunchedEffect(view, targetBrightness) {
         val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
         val lp = window.attributes
@@ -143,7 +133,6 @@ fun OledStealthOverlay(
         window.attributes = lp
     }
 
-    // Full immersive mode + restore brightness on dispose
     DisposableEffect(view) {
         val window = (view.context as? Activity)?.window
         val prevBrightness = window?.attributes?.screenBrightness
@@ -165,41 +154,48 @@ fun OledStealthOverlay(
                 lp.screenBrightness = prevBrightness
                 window.attributes = lp
             }
-            // Keep immersive full-screen camera bars hidden on exit
         }
     }
 
-    // Live 1s clocks
+    // Discrete 60-second OLED burn-in safe grid shift (zero per-frame GPU wake!)
+    val driftPositions = remember {
+        listOf(
+            IntOffset(0, -180),
+            IntOffset(54, -95),
+            IntOffset(-58, -10),
+            IntOffset(48, 120),
+            IntOffset(-42, 185),
+            IntOffset(0, 60),
+            IntOffset(-54, -145),
+            IntOffset(60, 25),
+            IntOffset(0, 0)
+        )
+    }
+    var driftIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            driftIndex = (driftIndex + 1) % driftPositions.size
+        }
+    }
+    val currentDrift = driftPositions[driftIndex]
+
+    // Live 1s clocks (only updates full clock when expanded to minimize idle recompositions)
     var clockShort by remember { mutableStateOf("") }
     var clockFull by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(expanded) {
         val shortFmt = SimpleDateFormat("hh:mm", Locale.getDefault())
         val fullFmt = SimpleDateFormat("hh:mm:ss a", Locale.getDefault())
         while (true) {
             val now = Date()
             clockShort = shortFmt.format(now)
-            clockFull = fullFmt.format(now)
-            delay(1_000L)
+            if (expanded) clockFull = fullFmt.format(now)
+            delay(if (expanded) 1_000L else 15_000L)
         }
     }
 
-    // Wide orbital burn-in protection drift
-    val inf = rememberInfiniteTransition(label = "oledDrift")
-    val angle by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 6.2831855f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 32_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "driftAngle"
-    )
-
-    val driftX = (sin(angle) * if (expanded) 22f else 68f).roundToInt()
-    val driftY = (cos(angle * 0.65f) * if (expanded) 64f else 170f).roundToInt()
-
-    val dimAccent = accentColor.copy(alpha = if (expanded) 0.90f else 0.56f)
-    val softAccent = accentColor.copy(alpha = if (expanded) 0.68f else 0.36f)
+    val dimAccent = accentColor.copy(alpha = if (expanded) 0.90f else 0.48f)
+    val softAccent = accentColor.copy(alpha = if (expanded) 0.68f else 0.34f)
     val mutedText = if (expanded) Color(0xFF9A9AA0) else Color(0xFF4A4A50)
     val modeLabel = if (isDaylight) "DAY" else "NIGHT"
 
@@ -217,15 +213,16 @@ fun OledStealthOverlay(
                             expandSeq += 1
                         }
                     },
+                    onDoubleTap = { onWake() },
                     onLongPress = { onWake() }
                 )
             },
         contentAlignment = Alignment.Center
     ) {
         if (!expanded) {
-            // STATE 1: Ultra-minimal boxless floating strip (burn-in safe)
+            // STATE 1: Pure 0-nit #000000 OLED burn-in safe drifting strip (shifts every 60s)
             Column(
-                modifier = Modifier.offset { IntOffset(driftX, driftY) },
+                modifier = Modifier.offset { currentDrift },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -240,12 +237,21 @@ fun OledStealthOverlay(
                             .background(dimAccent)
                     )
                     Text(
-                        text = "$clockShort  $compactShotsText  $finishClockShort",
+                        text = "$compactShotsText  •  $intervalText  •  $batteryText",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         letterSpacing = 0.4.sp,
                         color = dimAccent,
+                        maxLines = 1
+                    )
+                }
+                if (finishClockShort.isNotBlank() || clockShort.isNotBlank()) {
+                    Text(
+                        text = "$clockShort  $finishClockShort",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 8.5.sp,
+                        color = softAccent,
                         maxLines = 1
                     )
                 }
@@ -255,7 +261,7 @@ fun OledStealthOverlay(
                             .width(126.dp)
                             .height(1.5.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
+                            .background(Color.White.copy(alpha = 0.06f))
                     ) {
                         Box(
                             modifier = Modifier
@@ -268,7 +274,7 @@ fun OledStealthOverlay(
                 }
             }
         } else {
-            // STATE 2: FULL-SCREEN ultra-readable dim HUD (25s auto-collapse to minimal strip)
+            // STATE 2: FULL-SCREEN dim telemetry HUD (25s auto-collapse to drifting strip)
             val safeLuma = if (lumaText == "0" || lumaText.isBlank()) "--" else lumaText
             Column(
                 modifier = Modifier
@@ -277,7 +283,6 @@ fun OledStealthOverlay(
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Top bar: BG SAFE + Collapse Countdown
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -294,7 +299,7 @@ fun OledStealthOverlay(
                                 .background(dimAccent)
                         )
                         Text(
-                            text = "BG SAFE • $modeLabel",
+                            text = "OLED SAFE • $modeLabel",
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -311,7 +316,6 @@ fun OledStealthOverlay(
                     )
                 }
 
-                // Center hero telemetry (easy to read from afar!)
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -384,7 +388,6 @@ fun OledStealthOverlay(
 
                     Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
 
-                    // Exposure row (big & crisp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -394,7 +397,6 @@ fun OledStealthOverlay(
                         Text(text = "LUMA $safeLuma", fontFamily = FontFamily.Monospace, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFE4E4E7))
                     }
 
-                    // Interval + Next shot countdown
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -423,7 +425,6 @@ fun OledStealthOverlay(
                         }
                     }
 
-                    // Device health row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -435,7 +436,7 @@ fun OledStealthOverlay(
                 }
 
                 Text(
-                    text = "Tap minimize • Hold wake preview",
+                    text = "Tap minimize • Double-tap or Hold to wake",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                     color = Color(0xFF5A5A62)

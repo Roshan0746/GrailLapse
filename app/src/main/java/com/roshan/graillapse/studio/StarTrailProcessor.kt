@@ -26,12 +26,15 @@ import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
- * Dedicated Star Trail Studio processor:
+ * Dedicated Star Trail & Astro Clean-Plate Studio processor (v5.5.0):
  * 1) exportStarTrailVideo(): Animated MP4 (COMET fade, FULL ARC max(), or METEOR boost)
  *    with speed control, skip-start trim, brightness cutoff, and soft horizon FG lock.
  * 2) exportStarTrailJpg(): High-resolution stacked JPG saved directly to Pictures/GrailLapse.
+ *    When StarTrailMode.CLEAN_PLATE is selected, runs Iterative Sigma-Clipped Mean stacking
+ *    across up to 24 frames to erase airplane/satellite trails and dramatically denoise the sky.
  */
 object StarTrailProcessor {
 
@@ -42,6 +45,10 @@ object StarTrailProcessor {
         settings: ExportSettings,
         onProgress: (ExportProgress) -> Unit
     ): ExportProgress = withContext(Dispatchers.Default) {
+        if (settings.starTrailMode == StarTrailMode.CLEAN_PLATE) {
+            return@withContext exportCleanPlateJpg(context, store, sessionId, settings, onProgress)
+        }
+
         val allFrames = store.listFrames(sessionId)
         val trim = settings.starTrimStart.coerceIn(0, (allFrames.size - 1).coerceAtLeast(0))
         val frames = if (trim > 0 && trim < allFrames.size) allFrames.drop(trim) else allFrames
@@ -127,7 +134,6 @@ object StarTrailProcessor {
                 }
             }
 
-            // Prepare optional soft FG mask base from dedicated FG frame or first sky frame
             if (settings.starSoftFgMask) {
                 val fgSource = fgFrames.firstOrNull() ?: frames.first()
                 val fgBmp = FrameStreamDecoder.decodeForTarget(fgSource, outW, outH)
@@ -143,11 +149,11 @@ object StarTrailProcessor {
             val horizonY = (outH * settings.dualZoneHorizon.coerceIn(0.35f, 0.85f)).roundToInt()
             val feather = (outH * 0.08f).roundToInt().coerceAtLeast(16)
 
-            // Disable extra GL double-stacking since StarTrailProcessor owns the trail buffer
             val cleanGlSettings = settings.copy(
                 fps = fps,
                 starTrailLightenBlend = false,
-                motionBlurTrail = 0f
+                motionBlurTrail = 0f,
+                stabilizeWindShake = false
             )
 
             var initialized = false
@@ -249,6 +255,10 @@ object StarTrailProcessor {
         settings: ExportSettings,
         onProgress: (ExportProgress) -> Unit
     ): ExportProgress = withContext(Dispatchers.Default) {
+        if (settings.starTrailMode == StarTrailMode.CLEAN_PLATE) {
+            return@withContext exportCleanPlateJpg(context, store, sessionId, settings, onProgress)
+        }
+
         val allFrames = store.listFrames(sessionId)
         val trim = settings.starTrimStart.coerceIn(0, (allFrames.size - 1).coerceAtLeast(0))
         val frames = if (trim > 0 && trim < allFrames.size) allFrames.drop(trim) else allFrames
@@ -261,7 +271,6 @@ object StarTrailProcessor {
 
         val fgFrames = store.listForegroundFrames(sessionId)
         val (srcW, srcH) = FrameStreamDecoder.decodeDimensions(frames.first())
-        // High-res photo cap: keep memory safe on phones (~2560–3200px long side)
         val maxLong = if (settings.resolution.longSide >= 3840) 3200 else 2560
         val scale = if (maxOf(srcW, srcH) > maxLong) maxLong.toFloat() / maxOf(srcW, srcH) else 1f
         val outW = ((srcW * scale).roundToInt() / 2 * 2).coerceAtLeast(64)
@@ -288,7 +297,6 @@ object StarTrailProcessor {
             val horizonY = (outH * settings.dualZoneHorizon.coerceIn(0.35f, 0.85f)).roundToInt()
             val feather = (outH * 0.08f).roundToInt().coerceAtLeast(16)
 
-            // For huge sessions (>600 frames), step cleanly so photo stack finishes fast & crisp
             val stride = if (frames.size > 600) (frames.size / 450).coerceAtLeast(1) else 1
             val indices = (0 until frames.size step stride).toList()
 
@@ -354,6 +362,155 @@ object StarTrailProcessor {
         }
     }
 
+    /**
+     * Astro Clean-Plate Stacker (Satellite / Airplane Trail Eraser + Night Sky Denoiser).
+     * Runs a memory-safe 2-pass Iterative Sigma-Clipped Mean across up to 24 evenly spaced frames:
+     *   Pass 1: Accumulate per-pixel RGB mean & variance (sum & sumSq)
+     *   Pass 2: Reject transient bright outliers (> mean + 1.8*sigma, e.g. airplanes/satellites/flashes)
+     *           and average all clean pixels for a dramatically cleaner Astro plate!
+     */
+    suspend fun exportCleanPlateJpg(
+        context: Context,
+        store: SessionStore,
+        sessionId: String,
+        settings: ExportSettings,
+        onProgress: (ExportProgress) -> Unit
+    ): ExportProgress = withContext(Dispatchers.Default) {
+        val allFrames = store.listFrames(sessionId)
+        val trim = settings.starTrimStart.coerceIn(0, (allFrames.size - 1).coerceAtLeast(0))
+        val frames = if (trim > 0 && trim < allFrames.size) allFrames.drop(trim) else allFrames
+        if (frames.size < 3) {
+            return@withContext ExportProgress(
+                running = false,
+                errorMessage = "Need at least 3 frames for Sigma-Clip Clean Plate."
+            )
+        }
+
+        val sampleCount = frames.size.coerceAtMost(24)
+        val sampledFiles = List(sampleCount) { i ->
+            val idx = ((i.toFloat() / (sampleCount - 1).coerceAtLeast(1)) * (frames.size - 1)).roundToInt()
+            frames[idx.coerceIn(0, frames.lastIndex)]
+        }
+
+        val (srcW, srcH) = FrameStreamDecoder.decodeDimensions(sampledFiles.first())
+        val maxLong = if (settings.resolution.longSide >= 3840) 2560 else 2048
+        val scale = if (maxOf(srcW, srcH) > maxLong) maxLong.toFloat() / maxOf(srcW, srcH) else 1f
+        val outW = ((srcW * scale).roundToInt() / 2 * 2).coerceAtLeast(64)
+        val outH = ((srcH * scale).roundToInt() / 2 * 2).coerceAtLeast(64)
+        val totalPixels = outW * outH
+
+        val curPixels = IntArray(totalPixels)
+        val sumLuma = FloatArray(totalPixels)
+        val sumSqLuma = FloatArray(totalPixels)
+        val cleanSumR = FloatArray(totalPixels)
+        val cleanSumG = FloatArray(totalPixels)
+        val cleanSumB = FloatArray(totalPixels)
+        val cleanCount = ShortArray(totalPixels)
+
+        try {
+            val totalSteps = sampleCount * 2
+
+            // Pass 1: Compute per-pixel luma mean & standard deviation
+            sampledFiles.forEachIndexed { idx, file ->
+                coroutineContext.ensureActive()
+                val bmp = FrameStreamDecoder.decodeForTarget(file, outW, outH) ?: return@forEachIndexed
+                readScaledPixels(bmp, outW, outH, curPixels)
+                bmp.recycle()
+
+                for (i in 0 until totalPixels) {
+                    val c = curPixels[i]
+                    val y = (((c ushr 16) and 0xFF) * 77 + ((c ushr 8) and 0xFF) * 150 + (c and 0xFF) * 29) ushr 8
+                    val yf = y.toFloat()
+                    sumLuma[i] += yf
+                    sumSqLuma[i] += yf * yf
+                }
+                onProgress(
+                    ExportProgress(
+                        running = true,
+                        currentOutputFrame = idx + 1,
+                        totalOutputFrames = totalSteps,
+                        statusText = "Clean Plate Pass 1/2 (${idx + 1}/$sampleCount)…"
+                    )
+                )
+            }
+
+            // Compute per-pixel sigma-clip ceiling = mean + 1.75 * sigma
+            val invN = 1f / sampleCount.toFloat()
+            val clipMax = FloatArray(totalPixels)
+            for (i in 0 until totalPixels) {
+                val mean = sumLuma[i] * invN
+                val variance = (sumSqLuma[i] * invN - mean * mean).coerceAtLeast(16f)
+                val sigma = sqrt(variance)
+                clipMax[i] = mean + 1.75f * sigma
+            }
+
+            // Pass 2: Reject transient airplane/satellite trails exceeding clipMax, average clean sky
+            sampledFiles.forEachIndexed { idx, file ->
+                coroutineContext.ensureActive()
+                val bmp = FrameStreamDecoder.decodeForTarget(file, outW, outH) ?: return@forEachIndexed
+                readScaledPixels(bmp, outW, outH, curPixels)
+                bmp.recycle()
+
+                for (i in 0 until totalPixels) {
+                    val c = curPixels[i]
+                    val r = (c ushr 16) and 0xFF
+                    val g = (c ushr 8) and 0xFF
+                    val b = c and 0xFF
+                    val y = ((r * 77 + g * 150 + b * 29) ushr 8).toFloat()
+                    if (y <= clipMax[i]) {
+                        cleanSumR[i] += r
+                        cleanSumG[i] += g
+                        cleanSumB[i] += b
+                        cleanCount[i] = (cleanCount[i] + 1).toShort()
+                    }
+                }
+                onProgress(
+                    ExportProgress(
+                        running = true,
+                        currentOutputFrame = sampleCount + idx + 1,
+                        totalOutputFrames = totalSteps,
+                        statusText = "Erasing trails Pass 2/2 (${idx + 1}/$sampleCount)…"
+                    )
+                )
+            }
+
+            val outPixels = IntArray(totalPixels)
+            for (i in 0 until totalPixels) {
+                val cnt = cleanCount[i].toInt()
+                if (cnt > 0) {
+                    val r = (cleanSumR[i] / cnt).roundToInt().coerceIn(0, 255)
+                    val g = (cleanSumG[i] / cnt).roundToInt().coerceIn(0, 255)
+                    val b = (cleanSumB[i] / cnt).roundToInt().coerceIn(0, 255)
+                    outPixels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                } else {
+                    val fallback = (sumLuma[i] * invN).roundToInt().coerceIn(0, 255)
+                    outPixels[i] = (0xFF shl 24) or (fallback shl 16) or (fallback shl 8) or fallback
+                }
+            }
+
+            val finalBitmap = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+            finalBitmap.setPixels(outPixels, 0, outW, 0, 0, outW, outH)
+            val uri = publishJpgToGallery(context, finalBitmap, sessionId, StarTrailMode.CLEAN_PLATE)
+            finalBitmap.recycle()
+
+            ExportProgress(
+                running = false,
+                completed = true,
+                currentOutputFrame = totalSteps,
+                totalOutputFrames = totalSteps,
+                statusText = "Clean Astro Plate saved → Pictures/GrailLapse",
+                outputUriString = uri?.toString()
+            )
+        } catch (_: CancellationException) {
+            ExportProgress(running = false, cancelled = true, statusText = "Clean Plate cancelled.")
+        } catch (t: Throwable) {
+            ExportProgress(
+                running = false,
+                errorMessage = t.message ?: "Clean Plate stack failed."
+            )
+        }
+    }
+
     private fun readScaledPixels(src: Bitmap, outW: Int, outH: Int, dst: IntArray) {
         if (src.width == outW && src.height == outH) {
             src.getPixels(dst, 0, outW, 0, 0, outW, outH)
@@ -413,7 +570,7 @@ object StarTrailProcessor {
                 val db: Int
 
                 when (mode) {
-                    StarTrailMode.FULL_ARC -> {
+                    StarTrailMode.FULL_ARC, StarTrailMode.CLEAN_PLATE -> {
                         if (luma >= cutoff) {
                             dr = if (cr > ar) cr else ar
                             dg = if (cg > ag) cg else ag
@@ -426,12 +583,9 @@ object StarTrailProcessor {
                         val far = (ar * decayInt) ushr 8
                         val fag = (ag * decayInt) ushr 8
                         val fab = (ab * decayInt) ushr 8
-                        val baseR = if (luma >= cutoff && cr > far) cr else far
-                        val baseG = if (luma >= cutoff && cg > fag) cg else fag
-                        val baseB = if (luma >= cutoff && cb > fab) cb else fab
-                        dr = baseR
-                        dg = baseG
-                        db = baseB
+                        dr = if (luma >= cutoff && cr > far) cr else far
+                        dg = if (luma >= cutoff && cg > fag) cg else fag
+                        db = if (luma >= cutoff && cb > fab) cb else fab
                     }
                     StarTrailMode.METEOR -> {
                         val far = (ar * 238) ushr 8
@@ -517,7 +671,7 @@ object StarTrailProcessor {
         mode: StarTrailMode
     ): Uri? {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val displayName = "GrailLapse_StarTrail_${mode.name}_${sessionId}_$stamp.jpg"
+        val displayName = "GrailLapse_${mode.name}_${sessionId}_$stamp.jpg"
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")

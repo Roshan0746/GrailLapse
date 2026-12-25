@@ -75,6 +75,7 @@ import com.roshan.graillapse.ui.RemoteConnectScreen
 import com.roshan.graillapse.ui.SessionsLibraryScreen
 import com.roshan.graillapse.ui.SkyTimelineScreen
 import com.roshan.graillapse.ui.SplashScreen
+import com.roshan.graillapse.ui.theme.AstroRedLightWrapper
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GrailColors
 import com.roshan.graillapse.ui.theme.GrailLapseTheme
@@ -86,6 +87,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.Locale
+import kotlin.math.log2
 
 private sealed interface ScreenRoute {
     data object Splash : ScreenRoute
@@ -230,6 +232,14 @@ private fun GrailLapseRoot(
     var selectedLens by remember { mutableStateOf(lenses.firstOrNull()) }
     var selectedPreset by remember { mutableStateOf(PresetLibrary.byId(LapsePresetId.SUNSET)) }
     // Default theme = Astro Night-Red
+    val appPrefs = remember(activity) {
+        activity.getSharedPreferences("graillapse_ui", android.content.Context.MODE_PRIVATE)
+    }
+    var astroRedMode by remember { mutableStateOf(appPrefs.getBoolean("astro_red_mode", false)) }
+    val toggleAstroRedMode: () -> Unit = {
+        astroRedMode = !astroRedMode
+        appPrefs.edit().putBoolean("astro_red_mode", astroRedMode).apply()
+    }
     var uiSkin by remember { mutableStateOf(CameraUiSkin.ASTRO) }
     var meterZone by remember { mutableStateOf(MeterZone.SKY) }
 
@@ -239,6 +249,7 @@ private fun GrailLapseRoot(
 
     var runtimeState by remember { mutableStateOf(RuntimeState()) }
     var sessions by remember { mutableStateOf(sessionStore.listSessions()) }
+    var incompleteSession by remember { mutableStateOf(sessionStore.findLatestIncompleteSession()) }
     var skySnapshot by remember { mutableStateOf(SolarEphemeris.computeNow(activity)) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -339,7 +350,7 @@ private fun GrailLapseRoot(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    fun startCaptureLoop(runConfig: SessionConfig, startFrameIndex: Int = 1) {
+    fun startCaptureLoop(runConfig: SessionConfig, startFrameIndex: Int = 1, initialEvShift: Float = 0f) {
         val lens = selectedLens ?: return
         captureJob?.cancel()
         isPaused = false
@@ -362,7 +373,7 @@ private fun GrailLapseRoot(
             targetLuma = runConfig.targetLuma,
             direction = runConfig.rampDirection
         ).apply {
-            initialize(runConfig.startExposureNs, runConfig.baseIso)
+            initialize(runConfig.startExposureNs, runConfig.baseIso, initialEvShift)
         }
         activeRampEngine = ramp
 
@@ -371,6 +382,8 @@ private fun GrailLapseRoot(
             val scheduler = ZeroDriftScheduler(baseIntervalMs = runConfig.intervalMs)
             val lumaHistory = mutableListOf<Float>()
             val evHistory = mutableListOf<Float>()
+            val shutterHistory = mutableListOf<Float>()
+            val isoHistory = mutableListOf<Float>()
             var shotIndex = startFrameIndex
             var shotsTaken = startFrameIndex - 1
             var fgShotsTaken = 0
@@ -469,7 +482,12 @@ private fun GrailLapseRoot(
                     }
 
                     ramp.syncActualExposure(frame.actualExposureNs, frame.actualIso)
-                    val updated = ramp.onFrameMeasured(frame.measuredLuma)
+                    val skyRate = skySnapshot.evPerMin
+                    val updated = ramp.onFrameMeasured(
+                        measuredLuma = frame.measuredLuma,
+                        skyEvPerMin = skyRate,
+                        intervalSec = (runConfig.intervalMs / 1000f).coerceAtLeast(1f)
+                    )
                     shotsTaken += 1
                     shotIndex += 1
 
@@ -477,6 +495,12 @@ private fun GrailLapseRoot(
                     if (lumaHistory.size > 60) lumaHistory.removeAt(0)
                     evHistory.add(updated.cumulativeEvShift)
                     if (evHistory.size > 60) evHistory.removeAt(0)
+                    val shutterLog = log2((frame.actualExposureNs / 1_000_000_000.0).coerceAtLeast(1.0 / 4000.0)).toFloat()
+                    val isoLog = log2(frame.actualIso.coerceAtLeast(50).toDouble()).toFloat()
+                    shutterHistory.add(shutterLog)
+                    if (shutterHistory.size > 60) shutterHistory.removeAt(0)
+                    isoHistory.add(isoLog)
+                    if (isoHistory.size > 60) isoHistory.removeAt(0)
 
                     withContext(Dispatchers.IO) {
                         sessionStore.appendTelemetry(
@@ -491,7 +515,14 @@ private fun GrailLapseRoot(
                                 fileName = savedFile.name
                             )
                         )
-                        sessionStore.writeManifest(runConfig, frameCount = shotsTaken, completed = false)
+                        sessionStore.writeManifest(
+                            config = runConfig,
+                            frameCount = shotsTaken,
+                            completed = false,
+                            lastExposureNs = updated.exposureNs,
+                            lastIso = updated.iso,
+                            lastEvShift = updated.cumulativeEvShift
+                        )
                     }
 
                     scheduler.advanceAfterCapture(frame.actualExposureNs)
@@ -584,6 +615,10 @@ private fun GrailLapseRoot(
                         elapsedMs = SystemClock.elapsedRealtime() - startedAtMs,
                         lumaHistory = lumaHistory.toList(),
                         evHistory = evHistory.toList(),
+                        shutterHistory = shutterHistory.toList(),
+                        isoHistory = isoHistory.toList(),
+                        outliersRejected = ramp.totalOutliersRejected,
+                        predictiveEvRate = skyRate,
                         fgShotsCaptured = fgShotsTaken,
                         fgGuardNote = fgGuardNote,
                         statusMessage = when {
@@ -626,6 +661,7 @@ private fun GrailLapseRoot(
                 }
                 LapseForegroundService.stop(activity)
                 sessions = sessionStore.listSessions()
+                incompleteSession = sessionStore.findLatestIncompleteSession()
             }
         }
     }
@@ -702,6 +738,7 @@ private fun GrailLapseRoot(
         onDispose { }
     }
 
+    AstroRedLightWrapper(enabled = astroRedMode) {
     AnimatedContent(
         targetState = route,
         transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -750,6 +787,30 @@ private fun GrailLapseRoot(
                     onOpenSkyTimeline = {
                         skySnapshot = SolarEphemeris.computeNow(activity)
                         route = ScreenRoute.SkyTimeline
+                    },
+                    astroRedMode = astroRedMode,
+                    onToggleAstroRedMode = toggleAstroRedMode,
+                    incompleteSession = incompleteSession,
+                    onResumeIncomplete = { summary ->
+                        val cp = sessionStore.loadResumeCheckpoint(summary.sessionId)
+                        if (cp != null) {
+                            config = cp.config
+                            if (cp.lastWbKelvin > 0) cameraController.setWhiteBalanceKelvin(cp.lastWbKelvin)
+                            cameraController.setAutoExposure(false)
+                            startCaptureLoop(cp.config, startFrameIndex = cp.nextFrameIndex, initialEvShift = cp.lastEvShift)
+                        }
+                    },
+                    onExportIncomplete = { summary ->
+                        sessionStore.markCompleted(summary.sessionId)
+                        incompleteSession = sessionStore.findLatestIncompleteSession()
+                        sessions = sessionStore.listSessions()
+                        exportProgress = ExportProgress()
+                        route = ScreenRoute.ExportStudio(summary)
+                    },
+                    onDismissIncomplete = { summary ->
+                        sessionStore.markCompleted(summary.sessionId)
+                        incompleteSession = sessionStore.findLatestIncompleteSession()
+                        sessions = sessionStore.listSessions()
                     },
                     onQuickExportRecent = { latest ->
                         exportProgress = ExportProgress()
@@ -868,6 +929,8 @@ private fun GrailLapseRoot(
                         skySnapshot = SolarEphemeris.computeNow(activity)
                         route = ScreenRoute.SkyTimeline
                     },
+                    astroRedMode = astroRedMode,
+                    onToggleAstroRedMode = toggleAstroRedMode,
                     onStartCapture = {
                         cameraController.setAutoExposure(false)
                         val fresh = config.copy(
@@ -933,11 +996,12 @@ private fun GrailLapseRoot(
                         route = ScreenRoute.ExportStudio(summary)
                     },
                     onResumeSession = { summary ->
-                        val loaded = sessionStore.loadConfig(summary.sessionId)
-                        if (loaded != null) {
-                            config = loaded
-                            val nextIdx = sessionStore.countFrames(summary.sessionId) + 1
-                            startCaptureLoop(loaded, startFrameIndex = nextIdx)
+                        val cp = sessionStore.loadResumeCheckpoint(summary.sessionId)
+                        if (cp != null) {
+                            config = cp.config
+                            if (cp.lastWbKelvin > 0) cameraController.setWhiteBalanceKelvin(cp.lastWbKelvin)
+                            cameraController.setAutoExposure(false)
+                            startCaptureLoop(cp.config, startFrameIndex = cp.nextFrameIndex, initialEvShift = cp.lastEvShift)
                         }
                     },
                     onDeleteSession = { summary ->
@@ -1011,6 +1075,7 @@ private fun GrailLapseRoot(
                 )
             }
         }
+    }
     }
 }
 

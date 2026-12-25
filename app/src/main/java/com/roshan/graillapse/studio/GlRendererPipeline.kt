@@ -18,10 +18,11 @@ import java.nio.FloatBuffer
 import kotlin.math.pow
 
 /**
- * OpenGL ES 3.0 offscreen EGL pipeline bound directly to a MediaCodec input Surface.
+ * OpenGL ES 3.0 offscreen EGL pipeline bound directly to a MediaCodec input Surface (v5.5.0).
  * Features:
- * - Frame blending / motion blur trails (Velocity Lapse style, adjustable 0..0.92)
- * - Exposure / deflicker gain
+ * - Software ND-Filter (gamma-linearized energy-preserving frame-blending motion blur)
+ * - 2-pass Holy Grail Deflicker + exposure trim gain
+ * - Tripod Wind-Shake Micro-Stabilizer UV compensation with automatic safety crop margin
  * - Contrast, warmth / WB, subtle sharpen, vignette
  * - Aspect crop (16:9 / 9:16 / Original) + smooth Ken Burns zoom
  */
@@ -131,16 +132,14 @@ class GlRendererPipeline(
         fboTrailB = createFbo(texTrailB)
     }
 
-    /**
-     * Uploads [bitmap], blends it into the Velocity Lapse-style motion-blur trail buffer,
-     * runs deflicker + color grade + crop + Ken Burns shader, and swaps to the encoder surface.
-     */
     fun renderFrame(
         bitmap: Bitmap,
         deflickerEv: Float,
         settings: ExportSettings,
         normalizedProgress: Float,
-        presentationTimeNs: Long
+        presentationTimeNs: Long,
+        stabOffsetX: Float = 0f,
+        stabOffsetY: Float = 0f
     ) {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texCurrent)
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
@@ -148,7 +147,7 @@ class GlRendererPipeline(
         val srcAspect = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()
         val dstAspect = outputWidth.toFloat() / outputHeight.coerceAtLeast(1).toFloat()
 
-        // Step 1: Motion-blur / frame-blending accumulation pass into ping-pong FBO
+        // Step 1: Software ND-Filter / motion-blur accumulation pass into ping-pong FBO
         val prevTex = if (useAAsPrev) texTrailA else texTrailB
         val targetFbo = if (useAAsPrev) fboTrailB else fboTrailA
         val targetTex = if (useAAsPrev) texTrailB else texTrailA
@@ -170,11 +169,12 @@ class GlRendererPipeline(
 
         GLES30.glUniform1f(GLES30.glGetUniformLocation(blendProgram, "uTrailWeight"), trailWeight)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(blendProgram, "uStarTrailMode"), if (settings.starTrailLightenBlend) 1 else 0)
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(blendProgram, "uLinearNdBlur"), if (settings.softwareNdLinearBlend) 1 else 0)
 
         GLES30.glBindVertexArray(quadVao)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
 
-        // Step 2: Color grade, deflicker gain, sharpen, vignette, aspect crop + Ken Burns to encoder surface
+        // Step 2: Color grade, deflicker gain, wind-shake stabilization, sharpen, vignette, aspect crop
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
         GLES30.glViewport(0, 0, outputWidth, outputHeight)
         GLES30.glUseProgram(gradeProgram)
@@ -197,7 +197,8 @@ class GlRendererPipeline(
             cropScaleY = srcAspect / dstAspect
         }
 
-        val kbZoom = 1f + (settings.kenBurnsZoom.coerceIn(0f, 0.2f) * normalizedProgress)
+        val stabMarginZoom = if (settings.stabilizeWindShake) 1.07f else 1.0f
+        val kbZoom = (1f + (settings.kenBurnsZoom.coerceIn(0f, 0.2f) * normalizedProgress)) * stabMarginZoom
 
         GLES30.glUniform1f(GLES30.glGetUniformLocation(gradeProgram, "uGain"), totalGain)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(gradeProgram, "uContrast"), settings.contrast.coerceIn(0.6f, 1.6f))
@@ -206,6 +207,7 @@ class GlRendererPipeline(
         GLES30.glUniform1f(GLES30.glGetUniformLocation(gradeProgram, "uVignette"), settings.vignette.coerceIn(0f, 0.7f))
         GLES30.glUniform2f(GLES30.glGetUniformLocation(gradeProgram, "uTexel"), 1f / outputWidth, 1f / outputHeight)
         GLES30.glUniform2f(GLES30.glGetUniformLocation(gradeProgram, "uUvScale"), cropScaleX / kbZoom, cropScaleY / kbZoom)
+        GLES30.glUniform2f(GLES30.glGetUniformLocation(gradeProgram, "uStabOffset"), stabOffsetX, stabOffsetY)
 
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glBindVertexArray(0)
@@ -321,14 +323,19 @@ class GlRendererPipeline(
             uniform sampler2D uPrevious;
             uniform float uTrailWeight;
             uniform int uStarTrailMode;
+            uniform int uLinearNdBlur;
             out vec4 fragColor;
             void main() {
                 vec3 cur = texture(uCurrent, vUv).rgb;
                 vec3 prev = texture(uPrevious, vec2(vUv.x, 1.0 - vUv.y)).rgb;
                 vec3 blended;
                 if (uStarTrailMode == 1) {
-                    // max() Lighten stack for continuous Milky Way star trails & light streaks
                     blended = max(cur, prev * max(uTrailWeight, 0.88));
+                } else if (uLinearNdBlur == 1 && uTrailWeight > 0.01) {
+                    // Software ND-Filter: gamma-linearized energy-preserving shutter blur
+                    vec3 curLin = cur * cur;
+                    vec3 prevLin = prev * prev;
+                    blended = sqrt(clamp(mix(curLin, prevLin, uTrailWeight), 0.0, 1.0));
                 } else {
                     blended = mix(cur, prev, uTrailWeight);
                 }
@@ -347,10 +354,11 @@ class GlRendererPipeline(
             uniform float uVignette;
             uniform vec2 uTexel;
             uniform vec2 uUvScale;
+            uniform vec2 uStabOffset;
             out vec4 fragColor;
             void main() {
-                vec2 centered = (vUv - 0.5) * uUvScale + 0.5;
-                vec2 uv = vec2(centered.x, 1.0 - centered.y);
+                vec2 centered = (vUv - 0.5) * uUvScale + 0.5 + uStabOffset;
+                vec2 uv = clamp(vec2(centered.x, 1.0 - centered.y), vec2(0.001), vec2(0.999));
                 vec3 c = texture(uTex, uv).rgb;
 
                 if (uSharpen > 0.01) {
@@ -362,17 +370,11 @@ class GlRendererPipeline(
                     c = c + (c - blur) * uSharpen;
                 }
 
-                // Exposure / deflicker gain
                 c *= uGain;
-
-                // Subtle contrast curve around mid-grey
                 c = (c - 0.5) * uContrast + 0.5;
-
-                // Warmth / white balance shift
                 c.r += uWarmth * 0.14;
                 c.b -= uWarmth * 0.14;
 
-                // Smooth cinema vignette
                 if (uVignette > 0.01) {
                     float dist = distance(vUv, vec2(0.5, 0.5));
                     float vig = smoothstep(0.38, 0.90, dist);

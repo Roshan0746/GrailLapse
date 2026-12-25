@@ -27,9 +27,12 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 
 /**
- * Hardware-accelerated MediaCodec (H.264 / HEVC) + MediaMuxer MP4 exporter
- * delivering smooth 24 / 30 / 60 fps output saved directly to MediaStore Movies/GrailLapse.
- * Supports optional Dual-Zone Foreground horizon blending when session/fg/ frames exist.
+ * Hardware-accelerated MediaCodec (H.264 / HEVC) + MediaMuxer MP4 exporter (v5.5.0)
+ * delivering smooth 24 / 30 / 60 fps output with:
+ * - 2-pass Holy Grail Deflicker
+ * - Tripod Wind-Shake Micro-Stabilizer
+ * - Software ND-Filter (gamma-linearized GPU frame-blending motion blur)
+ * - Optional Dual-Zone Foreground horizon blending
  */
 object VideoExporter60 {
 
@@ -79,12 +82,12 @@ object VideoExporter60 {
         var muxerStarted = false
         var trackIndex = -1
 
-        // Reusable Dual-Zone FG blend buffers (allocated only when FG blend is enabled + present)
         val useFgBlend = settings.dualZoneFgBlend && fgFrames.isNotEmpty()
         var skyPixels: IntArray? = null
         var fgPixels: IntArray? = null
         var fgLoadedFile: String? = null
         var blendBitmap: Bitmap? = null
+        val stabilizer = if (settings.stabilizeWindShake) WindStabilizer() else null
 
         try {
             val mime = settings.codec.mimeType
@@ -144,6 +147,7 @@ object VideoExporter60 {
 
             var lastDecodedIdx = -1
             var lastBitmap: Bitmap? = null
+            var lastStabOffset = 0f to 0f
 
             if (useFgBlend) {
                 skyPixels = IntArray(outW * outH)
@@ -161,6 +165,10 @@ object VideoExporter60 {
                     lastBitmap?.recycle()
                     lastBitmap = FrameStreamDecoder.decodeForTarget(frames[srcIdx], outW, outH)
                     lastDecodedIdx = srcIdx
+                    val bmp = lastBitmap
+                    if (stabilizer != null && bmp != null) {
+                        lastStabOffset = stabilizer.estimateUvOffset(bmp)
+                    }
                 }
                 val rawSkyBmp = lastBitmap ?: continue
 
@@ -202,18 +210,21 @@ object VideoExporter60 {
                     deflickerEv = deflickerEvs.getOrElse(srcIdx) { 0f },
                     settings = settings,
                     normalizedProgress = progressFrac,
-                    presentationTimeNs = ptsNs
+                    presentationTimeNs = ptsNs,
+                    stabOffsetX = lastStabOffset.first,
+                    stabOffsetY = lastStabOffset.second
                 )
                 drainEncoder(endOfStream = false)
 
                 if (i % 3 == 0 || i == outputCount - 1) {
                     val fgTag = if (useFgBlend) " +FG" else ""
+                    val stabTag = if (settings.stabilizeWindShake) " +STAB" else ""
                     onProgress(
                         ExportProgress(
                             running = true,
                             currentOutputFrame = i + 1,
                             totalOutputFrames = outputCount,
-                            statusText = "Rendering ${settings.fps}fps ${settings.resolution.label}$fgTag (${settings.codec.label})…"
+                            statusText = "Rendering ${settings.fps}fps ${settings.resolution.label}$fgTag$stabTag…"
                         )
                     )
                 }
@@ -336,7 +347,6 @@ object VideoExporter60 {
                 }
             }
         }
-        // MediaCodec requires even dimensions
         val evenW = (rawW / 2) * 2
         val evenH = (rawH / 2) * 2
         return evenW.coerceAtLeast(16) to evenH.coerceAtLeast(16)

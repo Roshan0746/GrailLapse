@@ -72,7 +72,8 @@ enum class StarTrailMode(
 ) {
     COMET("COMET", "Fading comet tail behind moving stars — cinematic motion."),
     FULL_ARC("FULL ARC", "Classic persistent max() arc across the entire night sky."),
-    METEOR("METEOR", "Boosts bright transient spikes while keeping trails crisp.")
+    METEOR("METEOR", "Boosts bright transient spikes while keeping trails crisp."),
+    CLEAN_PLATE("CLEAN PLATE", "Sigma-Clip stacker — erases airplane & satellite trails + denoises night sky.")
 }
 
 data class FgFrameMeta(
@@ -129,6 +130,15 @@ data class SessionConfig(
     val fgMode: DualZoneFgMode = DualZoneFgMode.OFF
 )
 
+data class ResumeCheckpoint(
+    val config: SessionConfig,
+    val nextFrameIndex: Int,
+    val lastExposureNs: Long,
+    val lastIso: Int,
+    val lastWbKelvin: Int,
+    val lastEvShift: Float
+)
+
 data class FrameMeta(
     val index: Int,
     val fileName: String,
@@ -158,6 +168,10 @@ data class RuntimeState(
     val freeStorageMb: Long = 0L,
     val lumaHistory: List<Float> = emptyList(),
     val evHistory: List<Float> = emptyList(),
+    val shutterHistory: List<Float> = emptyList(),
+    val isoHistory: List<Float> = emptyList(),
+    val outliersRejected: Int = 0,
+    val predictiveEvRate: Float = 0f,
     val fgShotsCaptured: Int = 0,
     val fgGuardNote: String = "",
     val statusMessage: String = "Ready to lock focus and start."
@@ -186,6 +200,8 @@ data class ExportSettings(
     val bitrateMbps: Int = 28,
     val deflickerStrength: Float = 0.70f,
     val motionBlurTrail: Float = 0.45f,
+    val softwareNdLinearBlend: Boolean = true, // Gamma-linearized GPU Software ND-Filter blend
+    val stabilizeWindShake: Boolean = false,   // Tripod Wind-Shake Micro-Stabilizer pass
     val starTrailLightenBlend: Boolean = false,
     val aspectPreset: AspectPreset = AspectPreset.RATIO_16_9,
     val speedRampType: SpeedRampType = SpeedRampType.LINEAR,

@@ -13,15 +13,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Manages app-scoped external storage sessions:
+ * Manages app-scoped external storage sessions with crash/thermal-proof resume checkpoints:
  * Movies/GrailLapse/<sessionId>/
- *   ├── session.json
+ *   ├── session.json   (atomic manifest + live last_exposure_ns / last_iso / last_wb_kelvin checkpoint)
  *   ├── telemetry.csv  (idx,timestamp_ns,exposure_ns,iso,luma,ev_shift,file_name)
  *   ├── fg_log.csv     (fg_idx,sky_idx,timestamp_ns,exposure_ns,iso,file_name)
  *   ├── frames/        (Priority 1 sky/star stream — untouchable)
- *   │   └── IMG_000001.jpg
  *   └── fg/            (Optional Dual-Zone foreground reference frames)
- *       └── FG_000001.jpg
  */
 class SessionStore(private val context: Context) {
 
@@ -53,7 +51,14 @@ class SessionStore(private val context: Context) {
                 fgCsv.writeText("fg_idx,sky_idx,timestamp_ns,exposure_ns,iso,file_name\n")
             }
         }
-        writeManifest(config, frameCount = countFrames(config.sessionId), completed = false)
+        writeManifest(
+            config = config,
+            frameCount = countFrames(config.sessionId),
+            completed = false,
+            lastExposureNs = config.startExposureNs,
+            lastIso = config.baseIso,
+            lastEvShift = 0f
+        )
 
         val csv = telemetryFile(config.sessionId)
         if (!csv.exists()) {
@@ -141,7 +146,10 @@ class SessionStore(private val context: Context) {
         config: SessionConfig,
         frameCount: Int,
         completed: Boolean,
-        createdAtMs: Long = System.currentTimeMillis()
+        createdAtMs: Long = System.currentTimeMillis(),
+        lastExposureNs: Long = config.startExposureNs,
+        lastIso: Int = config.baseIso,
+        lastEvShift: Float = 0f
     ) {
         val existingCreated = readCreatedAt(config.sessionId) ?: createdAtMs
         val json = JSONObject().apply {
@@ -161,15 +169,26 @@ class SessionStore(private val context: Context) {
             put("target_luma", config.targetLuma.toDouble())
             put("focus_distance", config.focusDistanceDiopters.toDouble())
             put("awb_locked", config.awbLocked)
+            put("wb_kelvin", config.wbKelvin)
             put("capture_raw", config.captureRaw)
             put("jpeg_quality", config.jpegQuality)
             put("fg_mode", config.fgMode.name)
             put("frame_count", frameCount)
             put("completed", completed)
+            put("last_exposure_ns", lastExposureNs)
+            put("last_iso", lastIso)
+            put("last_ev_shift", lastEvShift.toDouble())
             put("created_at_ms", existingCreated)
             put("updated_at_ms", System.currentTimeMillis())
         }
-        manifestFile(config.sessionId).writeText(json.toString(2))
+        val bytes = json.toString(2).toByteArray(Charsets.UTF_8)
+        writeAtomic(manifestFile(config.sessionId)) { out -> out.write(bytes) }
+    }
+
+    fun markCompleted(sessionId: String) {
+        val cfg = loadConfig(sessionId) ?: return
+        val count = countFrames(sessionId)
+        writeManifest(cfg, frameCount = count, completed = true)
     }
 
     fun loadConfig(sessionId: String): SessionConfig? {
@@ -196,11 +215,52 @@ class SessionStore(private val context: Context) {
                 targetLuma = j.optDouble("target_luma", 108.0).toFloat(),
                 focusDistanceDiopters = j.optDouble("focus_distance", 0.0).toFloat(),
                 awbLocked = j.optBoolean("awb_locked", true),
+                wbKelvin = j.optInt("wb_kelvin", 0),
                 captureRaw = j.optBoolean("capture_raw", false),
                 jpegQuality = j.optInt("jpeg_quality", 95),
                 fgMode = parsedFg
             )
         }.getOrNull()
+    }
+
+    /**
+     * Loads full crash/thermal resume checkpoint restoring the exact last exposure, ISO, WB,
+     * and cumulative EV shift recorded before interruption.
+     */
+    fun loadResumeCheckpoint(sessionId: String): ResumeCheckpoint? {
+        val cfg = loadConfig(sessionId) ?: return null
+        val f = manifestFile(sessionId)
+        val j = runCatching { JSONObject(f.readText()) }.getOrNull()
+        val lastTelemetry = readTelemetry(sessionId).lastOrNull()
+        val lastExp = lastTelemetry?.exposureNs
+            ?: j?.optLong("last_exposure_ns", cfg.startExposureNs)?.takeIf { it > 0L }
+            ?: cfg.startExposureNs
+        val lastIso = lastTelemetry?.iso
+            ?: j?.optInt("last_iso", cfg.baseIso)?.takeIf { it > 0 }
+            ?: cfg.baseIso
+        val lastEv = lastTelemetry?.evShift
+            ?: j?.optDouble("last_ev_shift", 0.0)?.toFloat()
+            ?: 0f
+        val nextIdx = countFrames(sessionId) + 1
+        val resumedConfig = cfg.copy(
+            startExposureNs = lastExp,
+            baseIso = lastIso
+        )
+        return ResumeCheckpoint(
+            config = resumedConfig,
+            nextFrameIndex = nextIdx,
+            lastExposureNs = lastExp,
+            lastIso = lastIso,
+            lastWbKelvin = cfg.wbKelvin,
+            lastEvShift = lastEv
+        )
+    }
+
+    /**
+     * Finds the most recent incomplete session with >= 1 captured frame for crash/thermal recovery banner.
+     */
+    fun findLatestIncompleteSession(): SessionSummary? {
+        return listSessions().firstOrNull { !it.completed && it.frameCount > 0 }
     }
 
     fun listFrames(sessionId: String): List<File> {

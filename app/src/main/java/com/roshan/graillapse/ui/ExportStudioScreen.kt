@@ -211,6 +211,15 @@ fun ExportStudioScreen(
                     borderColor = Color.Transparent,
                     onClick = onStartExport
                 )
+            } else if (settings.starTrailMode == StarTrailMode.CLEAN_PLATE) {
+                PrimaryStudioButton(
+                    icon = Icons.Default.AutoAwesome,
+                    label = "BUILD CLEAN ASTRO PLATE (ERASE TRAILS)",
+                    enabled = enabled,
+                    bgColor = ExpVermilion,
+                    borderColor = Color.Transparent,
+                    onClick = onSaveStarTrailJpg
+                )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     PrimaryStudioButton(
@@ -520,19 +529,47 @@ private fun VideoExportTab(
             }
         }
 
-        StudioSection("DEFLICKER & DUAL-ZONE FG") {
+        StudioSection("DEFLICKER, STABILIZER & SOFTWARE ND") {
             StudioSlider(
-                label = "DEFLICKER STRENGTH",
+                label = "2-PASS HOLY GRAIL DEFLICKER",
                 valueText = "${(settings.deflickerStrength * 100).toInt()}%",
-                guide = "Smooths micro-brightness jumps from Holy Grail exposure steps.",
+                guide = "Exposure-step aware 2-pass curve eliminates sunset/sunrise ramp flicker.",
                 value = settings.deflickerStrength,
                 range = 0f..1f,
                 onValueChange = { onUpdateSettings(settings.copy(deflickerStrength = it)) }
             )
+            StudioSwitchRow(
+                title = "WIND-SHAKE MICRO-STABILIZER",
+                subtitle = "Sub-pixel tripod alignment locks jittery wind-blown frames (4% safe margin).",
+                checked = settings.stabilizeWindShake,
+                enabled = true,
+                accentColor = ExpEmerald,
+                onCheckedChange = { onUpdateSettings(settings.copy(stabilizeWindShake = it)) }
+            )
+            ToggleRow(
+                label = "ND BLUR",
+                options = listOf(0f, 0.35f, 0.60f, 0.80f),
+                selected = when {
+                    settings.motionBlurTrail <= 0.05f -> 0f
+                    settings.motionBlurTrail <= 0.48f -> 0.35f
+                    settings.motionBlurTrail <= 0.70f -> 0.60f
+                    else -> 0.80f
+                },
+                display = { w ->
+                    when (w) {
+                        0f -> "OFF"
+                        0.35f -> "ND4"
+                        0.60f -> "ND8"
+                        else -> "ND16"
+                    }
+                }
+            ) { presetWeight ->
+                onUpdateSettings(settings.copy(motionBlurTrail = presetWeight, softwareNdLinearBlend = true))
+            }
             StudioSlider(
-                label = "MOTION BLUR TRAILS",
+                label = "SOFTWARE ND MOTION BLUR",
                 valueText = "${(settings.motionBlurTrail * 100).toInt()}%",
-                guide = "Frame blending for silky clouds and traffic streaks.",
+                guide = "Gamma-linearized GPU frame-blend for silky clouds & traffic without physical ND.",
                 value = settings.motionBlurTrail,
                 range = 0f..0.92f,
                 onValueChange = { onUpdateSettings(settings.copy(motionBlurTrail = it)) }

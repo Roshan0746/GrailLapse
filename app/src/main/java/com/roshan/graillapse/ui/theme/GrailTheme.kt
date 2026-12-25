@@ -1,14 +1,27 @@
 package com.roshan.graillapse.ui.theme
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+
+val LocalAstroRedMode = compositionLocalOf { false }
 
 enum class CameraUiSkin(val label: String, val desc: String) {
     PIXEL("Pixel Minimal", "Translucent floating pills & clean shutter ring"),
@@ -147,6 +160,49 @@ private val GrailTypography = Typography(
         color = GrailColors.TextSecondary
     )
 )
+
+/**
+ * True Astro Red-Light Night Vision ColorMatrix:
+ * Maps full luminance strictly into the deep red channel (0% green, 0% blue emission)
+ * to preserve dark-adapted human scotopic vision during astrophotography.
+ */
+private val AstroRedColorFilter = ColorFilter.colorMatrix(
+    ColorMatrix(
+        floatArrayOf(
+            0.34f, 0.52f, 0.14f, 0f, -8f,
+            0.00f, 0.00f, 0.00f, 0f, 0f,
+            0.00f, 0.00f, 0.00f, 0f, 0f,
+            0.00f, 0.00f, 0.00f, 1f, 0f
+        )
+    )
+)
+
+@Composable
+fun AstroRedLightWrapper(
+    enabled: Boolean,
+    content: @Composable () -> Unit
+) {
+    if (!enabled) {
+        content()
+        return
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawWithContent {
+                val paint = Paint().apply {
+                    colorFilter = AstroRedColorFilter
+                }
+                drawIntoCanvas { canvas ->
+                    canvas.saveLayer(Rect(Offset.Zero, size), paint)
+                    drawContent()
+                    canvas.restore()
+                }
+            }
+    ) {
+        content()
+    }
+}
 
 @Composable
 fun GrailLapseTheme(content: @Composable () -> Unit) {

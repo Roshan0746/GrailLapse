@@ -48,7 +48,7 @@ import com.roshan.graillapse.engine.CaptureFsmState
 import com.roshan.graillapse.engine.ExposureFormat
 import com.roshan.graillapse.engine.RuntimeState
 import com.roshan.graillapse.ui.components.ExposureDial
-import com.roshan.graillapse.ui.components.MiniLumaGraph
+import com.roshan.graillapse.ui.components.HolyGrailTelemetryDrawer
 import com.roshan.graillapse.ui.components.OledStealthOverlay
 import com.roshan.graillapse.ui.components.bouncyClick
 import java.text.SimpleDateFormat
@@ -285,9 +285,12 @@ fun ActiveCaptureScreen(
                     )
                 }
 
-                MiniLumaGraph(
+                HolyGrailTelemetryDrawer(
+                    shutterHistory = state.shutterHistory,
+                    isoHistory = state.isoHistory,
                     lumaHistory = state.lumaHistory,
-                    evHistory = state.evHistory
+                    outliersRejected = state.outliersRejected,
+                    predictiveEvRate = state.predictiveEvRate
                 )
 
                 // Tactile +/- 1/3 EV & OLED Dim Hardware Wells

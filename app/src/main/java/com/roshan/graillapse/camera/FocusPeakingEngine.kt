@@ -1,19 +1,26 @@
 package com.roshan.graillapse.camera
 
 import android.graphics.Bitmap
-import android.graphics.Color
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 data class FocusPeakResult(
     val overlayBitmap: Bitmap,
     val sharpnessPct: Int
 )
 
+data class StarFocusMetrics(
+    val sharpnessPct: Int,
+    val fwhmPx: Float,
+    val peakLuma: Int,
+    val tackSharp: Boolean
+)
+
 /**
- * Ultra-fast native 3x3 Sobel Focus Peaking Engine.
- * Computes luminance edge gradients on a downsampled preview/loupe bitmap and outputs:
- * - Transparent ARGB overlay with crisp Neon-Green (#22C55E) sharp edge highlights
- * - Normalized 0..100% sharpness score for dark-sky star & night focusing
+ * Ultra-fast native 3x3 Sobel Focus Peaking + Star Focus Sharpness (FWHM) Engine.
+ * - analyze(): Transparent ARGB overlay with Neon-Green sharp edge highlights + 0..100% score
+ * - analyzeStarFocus(): Finds brightest star / point-source in crop and measures its
+ *   FWHM (Full Width at Half Maximum in px) + Laplacian micro-contrast sharpness score.
  */
 object FocusPeakingEngine {
 
@@ -77,5 +84,94 @@ object FocusPeakingEngine {
         val coverageBoost = ((sharpCount.toFloat() / (w * h).coerceAtLeast(1)) * 420f).coerceIn(0f, 35f)
         val pct = (((avgMag - threshold * 0.6f) / 110f) * 75f + coverageBoost).toInt().coerceIn(0, 100)
         return FocusPeakResult(overlayBitmap = out, sharpnessPct = pct)
+    }
+
+    /**
+     * Measures point-source star sharpness (FWHM in pixels) & Laplacian micro-contrast
+     * on a center or focus-loupe crop. Lower FWHM (<= 2.6px) + higher contrast = tack sharp infinity!
+     */
+    fun analyzeStarFocus(crop: Bitmap): StarFocusMetrics {
+        val w = crop.width
+        val h = crop.height
+        if (w < 12 || h < 12) return StarFocusMetrics(0, 9.9f, 0, false)
+
+        val pixels = IntArray(w * h)
+        crop.getPixels(pixels, 0, w, 0, 0, w, h)
+        val luma = IntArray(w * h)
+        var sumLuma = 0L
+        var peakLuma = 0
+        var peakX = w / 2
+        var peakY = h / 2
+
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val c = pixels[row + x]
+                val yVal = (((c shr 16) and 0xFF) * 77 + ((c shr 8) and 0xFF) * 150 + (c and 0xFF) * 29) shr 8
+                luma[row + x] = yVal
+                sumLuma += yVal
+                if (x in 4 until (w - 4) && y in 4 until (h - 4) && yVal > peakLuma) {
+                    peakLuma = yVal
+                    peakX = x
+                    peakY = y
+                }
+            }
+        }
+
+        val bgFloor = (sumLuma / (w * h).coerceAtLeast(1)).toInt()
+        val halfMax = bgFloor + ((peakLuma - bgFloor) * 0.5f)
+
+        // Measure FWHM around brightest point-source within +/- 8px window
+        var aboveHalfCount = 0
+        val win = 7
+        val x0 = (peakX - win).coerceAtLeast(0)
+        val x1 = (peakX + win).coerceAtMost(w - 1)
+        val y0 = (peakY - win).coerceAtLeast(0)
+        val y1 = (peakY + win).coerceAtMost(h - 1)
+        for (y in y0..y1) {
+            val row = y * w
+            for (x in x0..x1) {
+                if (luma[row + x] >= halfMax && (peakLuma - bgFloor) >= 18) {
+                    aboveHalfCount++
+                }
+            }
+        }
+
+        // Equivalent circular diameter: d = 2 * sqrt(area / pi)
+        val fwhmPx = if (aboveHalfCount > 0) {
+            (2.0 * sqrt(aboveHalfCount.toDouble() / Math.PI)).toFloat().coerceIn(1.1f, 9.9f)
+        } else {
+            9.9f
+        }
+
+        // Laplacian micro-contrast energy across crop
+        var lapSum = 0L
+        var lapCount = 0
+        for (y in 2 until h - 2 step 2) {
+            val rowPrev = (y - 1) * w
+            val rowCurr = y * w
+            val rowNext = (y + 1) * w
+            for (x in 2 until w - 2 step 2) {
+                val center = luma[rowCurr + x]
+                val lap = abs((center shl 2) - luma[rowPrev + x] - luma[rowNext + x] - luma[rowCurr + x - 1] - luma[rowCurr + x + 1])
+                lapSum += lap
+                lapCount++
+            }
+        }
+        val avgLap = if (lapCount > 0) lapSum.toFloat() / lapCount else 0f
+        val lapScore = ((avgLap / 36f) * 65f).coerceIn(0f, 65f)
+        val fwhmScore = if (peakLuma - bgFloor >= 18) {
+            ((6.5f - fwhmPx) / 5.2f * 35f).coerceIn(0f, 35f)
+        } else {
+            ((avgLap / 48f) * 35f).coerceIn(0f, 35f)
+        }
+        val sharpnessPct = (lapScore + fwhmScore).toInt().coerceIn(0, 100)
+        val tackSharp = sharpnessPct >= 82 || (peakLuma - bgFloor >= 28 && fwhmPx <= 2.6f && sharpnessPct >= 65)
+        return StarFocusMetrics(
+            sharpnessPct = sharpnessPct,
+            fwhmPx = fwhmPx,
+            peakLuma = peakLuma,
+            tackSharp = tackSharp
+        )
     }
 }

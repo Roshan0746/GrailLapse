@@ -71,6 +71,12 @@ fun LaunchHubScreen(
     remoteActive: Boolean = false,
     skySnapshot: SkySnapshot? = null,
     onOpenSkyTimeline: () -> Unit = {},
+    astroRedMode: Boolean = false,
+    onToggleAstroRedMode: () -> Unit = {},
+    incompleteSession: SessionSummary? = null,
+    onResumeIncomplete: (SessionSummary) -> Unit = {},
+    onExportIncomplete: (SessionSummary) -> Unit = {},
+    onDismissIncomplete: (SessionSummary) -> Unit = {},
     onQuickExportRecent: (SessionSummary) -> Unit
 ) {
     var entered by remember { mutableStateOf(false) }
@@ -100,7 +106,21 @@ fun LaunchHubScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            HubHeader(projectCount = sessions.size, freeGbText = freeGbText)
+            HubHeader(
+                projectCount = sessions.size,
+                freeGbText = freeGbText,
+                astroRedMode = astroRedMode,
+                onToggleAstroRedMode = onToggleAstroRedMode
+            )
+
+            if (incompleteSession != null) {
+                IncompleteSessionBanner(
+                    session = incompleteSession,
+                    onResume = { onResumeIncomplete(incompleteSession) },
+                    onExport = { onExportIncomplete(incompleteSession) },
+                    onDismiss = { onDismissIncomplete(incompleteSession) }
+                )
+            }
 
             if (skySnapshot != null) {
                 SkyBrainHubCard(
@@ -140,7 +160,7 @@ fun LaunchHubScreen(
 }
 
 @Composable
-private fun HubHeader(projectCount: Int, freeGbText: String) {
+private fun HubHeader(projectCount: Int, freeGbText: String, astroRedMode: Boolean, onToggleAstroRedMode: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -180,23 +200,56 @@ private fun HubHeader(projectCount: Int, freeGbText: String) {
                 )
             )
         }
-        Box(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(HubWell)
-                .border(1.dp, HubBorder, CircleShape)
-                .padding(horizontal = 12.dp, vertical = 7.dp)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "v5.4.2",
-                style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = HubTextPrimary,
-                    fontFeatureSettings = "tnum"
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (astroRedMode) HubVermilion.copy(alpha = 0.24f) else HubWell)
+                    .border(
+                        1.dp,
+                        if (astroRedMode) HubVermilion else HubBorder,
+                        CircleShape
+                    )
+                    .bouncyClick(onClick = onToggleAstroRedMode)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (astroRedMode) HubVermilion else HubTextMuted)
                 )
-            )
+                Text(
+                    text = "RED",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (astroRedMode) Color.White else HubTextMuted
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(HubWell)
+                    .border(1.dp, HubBorder, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = "v5.5.0",
+                    style = TextStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = HubTextPrimary,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+            }
         }
     }
 }
@@ -519,6 +572,106 @@ private fun RecentSessionDock(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.6.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IncompleteSessionBanner(
+    session: SessionSummary,
+    onResume: () -> Unit,
+    onExport: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(HubWell)
+            .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF59E0B))
+                )
+                Text(
+                    text = "RECOVERABLE SESSION",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.7.sp,
+                    color = Color(0xFFF59E0B)
+                )
+            }
+            Text(
+                text = "DISMISS ✕",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = HubTextMuted,
+                modifier = Modifier.bouncyClick(onClick = onDismiss)
+            )
+        }
+        Text(
+            text = "${session.name}  •  ${session.frameCount} frames saved",
+            color = HubTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(HubVermilion)
+                    .bouncyClick(onClick = onResume)
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "RESUME SHOOT",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(HubChassis)
+                    .border(1.dp, HubBorderActive, RoundedCornerShape(999.dp))
+                    .bouncyClick(onClick = onExport)
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "EXPORT NOW",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = HubTextPrimary
                 )
             }
         }
