@@ -87,7 +87,10 @@ import com.roshan.graillapse.ui.SessionsLibraryScreen
 import com.roshan.graillapse.ui.SettingsScreen
 import com.roshan.graillapse.ui.SkyTimelineScreen
 import com.roshan.graillapse.ui.SplashScreen
+import com.roshan.graillapse.procam.ProCamMode
 import com.roshan.graillapse.ui.components.LocalHapticsEnabled
+import com.roshan.graillapse.ui.procam.ProCamCaptureScreen
+import com.roshan.graillapse.ui.procam.ProCamHubScreen
 import com.roshan.graillapse.ui.theme.AstroRedLightWrapper
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GrailColors
@@ -106,6 +109,8 @@ private sealed interface ScreenRoute {
     data object Splash : ScreenRoute
     data object Hub : ScreenRoute
     data object Setup : ScreenRoute
+    data object ProCamHub : ScreenRoute
+    data class ProCamCapture(val mode: ProCamMode) : ScreenRoute
     data object ActiveCapture : ScreenRoute
     data object RemoteConnect : ScreenRoute
     data object Library : ScreenRoute
@@ -977,6 +982,10 @@ private fun GrailLapseRoot(
                         cameraController.setAutoExposure(true)
                         route = ScreenRoute.Setup
                     },
+                    onOpenProCam = {
+                        cameraController.setAutoExposure(true)
+                        route = ScreenRoute.ProCamHub
+                    },
                     onOpenProjects = {
                         sessions = sessionStore.listSessions()
                         route = ScreenRoute.Library
@@ -1024,6 +1033,35 @@ private fun GrailLapseRoot(
                         route = ScreenRoute.ExportStudio(latest)
                     },
                     onOpenSettings = { route = ScreenRoute.Settings }
+                )
+            }
+
+            is ScreenRoute.ProCamHub -> {
+                ProCamHubScreen(
+                    uiSkin = uiSkin,
+                    astroRedMode = astroRedMode,
+                    onToggleAstroRedMode = toggleAstroRedMode,
+                    onOpenMode = { mode ->
+                        cameraController.setAutoExposure(true)
+                        route = ScreenRoute.ProCamCapture(mode)
+                    },
+                    onBack = { route = ScreenRoute.Hub }
+                )
+            }
+
+            is ScreenRoute.ProCamCapture -> {
+                ProCamCaptureScreen(
+                    mode = current.mode,
+                    cameraController = cameraController,
+                    selectedLens = selectedLens,
+                    horizonSensor = horizonSensor,
+                    thermalGuard = thermalGuard,
+                    uiSkin = uiSkin,
+                    astroRedMode = astroRedMode,
+                    hasCameraPermission = hasCameraPerm,
+                    onRequestPermission = { permLauncher.launch(arrayOf(Manifest.permission.CAMERA)) },
+                    onToggleAstroRedMode = toggleAstroRedMode,
+                    onBack = { route = ScreenRoute.ProCamHub }
                 )
             }
 

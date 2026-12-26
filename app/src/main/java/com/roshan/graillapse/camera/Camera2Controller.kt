@@ -395,6 +395,49 @@ class Camera2Controller(private val context: Context) {
         }
     }
 
+    fun getActiveLens(): CameraLensInfo? = activeLens
+    fun getCurrentExposureNs(): Long = currentExposureNs
+    fun getCurrentIso(): Int = currentIso
+    fun getCurrentFocusDiopters(): Float = currentFocusDist
+
+    fun prepareForProCamCapture(
+        exposureNs: Long,
+        iso: Int,
+        focusDiopters: Float? = null,
+        wbKelvinOverride: Int? = null,
+        lockAwb: Boolean = true
+    ) {
+        val lens = activeLens ?: return
+        aeAutoMode = false
+        afAutoMode = false
+        awbLocked = lockAwb
+        if (wbKelvinOverride != null) {
+            wbKelvin = if (wbKelvinOverride in 2800..8000) wbKelvinOverride else 0
+        }
+        currentExposureNs = exposureNs.coerceIn(lens.minExposureNs, lens.maxExposureNs)
+        currentIso = iso.coerceIn(lens.minIso, lens.maxIso)
+        if (focusDiopters != null) {
+            val maxD = if (lens.minFocusDistanceDiopters > 0f) lens.minFocusDistanceDiopters else 10.0f
+            currentFocusDist = focusDiopters.coerceIn(0f, maxD)
+        }
+        updatePreviewRequest()
+    }
+
+    fun resumeAutoPreview() {
+        aeAutoMode = true
+        afAutoMode = true
+        awbLocked = false
+        wbKelvin = 0
+        updatePreviewRequest()
+    }
+
+    fun stopRepeatingPreview() {
+        val handler = bgHandler ?: return
+        handler.post {
+            runCatching { captureSession?.stopRepeating() }
+        }
+    }
+
     fun updateManualParams(
         exposureNs: Long,
         iso: Int,
@@ -439,6 +482,12 @@ class Camera2Controller(private val context: Context) {
                         ) {
                             result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { hwDist ->
                                 _actualFocusDiopters.value = hwDist
+                            }
+                            result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { exp ->
+                                if (exp > 0L) _liveExposureNs.value = exp
+                            }
+                            result.get(CaptureResult.SENSOR_SENSITIVITY)?.let { isoVal ->
+                                if (isoVal > 0) _liveIso.value = isoVal
                             }
                         }
                     },

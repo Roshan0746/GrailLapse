@@ -74,6 +74,7 @@ fun LaunchHubScreen(
     sessions: List<SessionSummary>,
     freeStorageMb: Long,
     onOpenCapture: () -> Unit,
+    onOpenProCam: () -> Unit = {},
     onOpenProjects: () -> Unit,
     onOpenRemote: () -> Unit = {},
     remoteActive: Boolean = false,
@@ -109,65 +110,79 @@ fun LaunchHubScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            HubHeader(
-                projectCount = sessions.size,
-                freeGbText = freeGbText,
-                astroRedMode = astroRedMode,
-                onToggleAstroRedMode = onToggleAstroRedMode,
-                onOpenSettings = onOpenSettings
-            )
-
-            if (incompleteSession != null) {
-                IncompleteSessionBanner(
-                    session = incompleteSession,
-                    onResume = { onResumeIncomplete(incompleteSession) },
-                    onExport = { onExportIncomplete(incompleteSession) },
-                    onDismiss = { onDismissIncomplete(incompleteSession) }
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                HubHeader(
+                    projectCount = sessions.size,
+                    freeGbText = freeGbText,
+                    astroRedMode = astroRedMode,
+                    onToggleAstroRedMode = onToggleAstroRedMode,
+                    onOpenSettings = onOpenSettings
                 )
+
+                if (incompleteSession != null) {
+                    IncompleteSessionBanner(
+                        session = incompleteSession,
+                        onResume = { onResumeIncomplete(incompleteSession) },
+                        onExport = { onExportIncomplete(incompleteSession) },
+                        onDismiss = { onDismissIncomplete(incompleteSession) }
+                    )
+                }
+
+                if (skySnapshot != null) {
+                    SkyBrainHubCard(
+                        snapshot = skySnapshot,
+                        isRefreshingLoc = isRefreshingLoc,
+                        onRefreshLocation = onRefreshLocation,
+                        onClick = onOpenSkyTimeline
+                    )
+                }
+
+                CaptureDeckCard(
+                    alpha = card1Alpha,
+                    translationY = card1Y,
+                    onClick = onOpenCapture
+                )
+
+                ProCamDeckCard(
+                    alpha = card2Alpha,
+                    translationY = card2Y,
+                    onClick = onOpenProCam
+                )
+
+                ProjectsDeckCard(
+                    projectCount = sessions.size,
+                    alpha = card2Alpha,
+                    translationY = card2Y,
+                    onClick = onOpenProjects
+                )
+
+                RemoteDeckRow(remoteActive = remoteActive, onClick = onOpenRemote)
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                if (latest != null) {
+                    RecentSessionDock(
+                        sessionName = latest.name,
+                        frameCount = latest.frameCount,
+                        onExport = { onQuickExportRecent(latest) }
+                    )
+                } else {
+                    EmptySessionTip()
+                }
             }
 
-            if (skySnapshot != null) {
-                SkyBrainHubCard(
-                    snapshot = skySnapshot,
-                    isRefreshingLoc = isRefreshingLoc,
-                    onRefreshLocation = onRefreshLocation,
-                    onClick = onOpenSkyTimeline
-                )
-            }
-
-            CaptureDeckCard(
-                alpha = card1Alpha,
-                translationY = card1Y,
-                onClick = onOpenCapture
+            HubThreeTabBar(
+                onCapture = onOpenCapture,
+                onProCam = onOpenProCam,
+                onExport = onOpenProjects
             )
-
-            ProjectsDeckCard(
-                projectCount = sessions.size,
-                alpha = card2Alpha,
-                translationY = card2Y,
-                onClick = onOpenProjects
-            )
-
-            RemoteDeckRow(remoteActive = remoteActive, onClick = onOpenRemote)
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            if (latest != null) {
-                RecentSessionDock(
-                    sessionName = latest.name,
-                    frameCount = latest.frameCount,
-                    onExport = { onQuickExportRecent(latest) }
-                )
-            } else {
-                EmptySessionTip()
-            }
         }
     }
 }
@@ -346,6 +361,133 @@ private fun CaptureDeckCard(
         )
         Spacer(modifier = Modifier.height(16.dp))
         DeckActionPill(label = "OPEN CAMERA", arrowColor = HubVermilion, elevated = true)
+    }
+}
+
+@Composable
+private fun ProCamDeckCard(
+    alpha: Float,
+    translationY: Float,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                this.alpha = alpha
+                this.translationY = translationY
+            }
+            .clip(RoundedCornerShape(26.dp))
+            .background(HubWell)
+            .border(1.dp, HubBorder, RoundedCornerShape(26.dp))
+            .weightedCardClick(onClick = onClick)
+            .padding(20.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(HubChassis)
+                    .border(1.dp, HubBorder, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "✦",
+                    color = Color(0xFF38BDF8),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(HubChassis)
+                    .border(1.dp, Color(0x5538BDF8), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                PulseDot(color = Color(0xFF38BDF8), active = true, size = 6.dp)
+                Text(
+                    text = "6 ENGINES",
+                    fontFamily = GeistMono,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp,
+                    color = Color(0xFF38BDF8)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(18.dp))
+        Text(
+            text = "Pro Cam Studio",
+            color = HubTextPrimary,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "AEB HDR • Live ND64 • Light Composite • Astro 15s • Crowd Eraser • Focus Stack",
+            color = HubTextMuted,
+            fontSize = 12.sp,
+            lineHeight = 17.sp
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        DeckActionPill(label = "OPEN PRO CAM", arrowColor = Color(0xFF38BDF8), elevated = true)
+    }
+}
+
+@Composable
+private fun HubThreeTabBar(
+    onCapture: () -> Unit,
+    onProCam: () -> Unit,
+    onExport: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(HubChassis)
+            .border(1.dp, HubBorder)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        HubTabPill("CAPTURE", active = true, tint = HubVermilion, modifier = Modifier.weight(1f), onClick = onCapture)
+        HubTabPill("PRO CAM", active = false, tint = Color(0xFF38BDF8), modifier = Modifier.weight(1f), onClick = onProCam)
+        HubTabPill("EXPORT", active = false, tint = HubEmerald, modifier = Modifier.weight(1f), onClick = onExport)
+    }
+}
+
+@Composable
+private fun HubTabPill(
+    label: String,
+    active: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (active) HubActivePill else HubWell)
+            .border(1.dp, if (active) tint.copy(alpha = 0.65f) else HubBorder, RoundedCornerShape(12.dp))
+            .bouncyClick(pressedScale = 0.94f, onClick = onClick)
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            fontFamily = GeistMono,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.7.sp,
+            color = if (active) tint else HubTextPrimary
+        )
     }
 }
 
