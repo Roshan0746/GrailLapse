@@ -231,263 +231,251 @@ fun OledStealthOverlay(
         contentAlignment = Alignment.Center
     ) {
         if (!expanded) {
-            // STATE 1: Pure #000000 drifting dim amber/mono strip (15s anti-burn-in drift)
-            Column(
-                modifier = Modifier.offset { currentDrift },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(cRec)
-                    )
-                    Text(
-                        text = compactShotsText,
-                        fontFamily = GeistMono,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = cAmber,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "• $elapsedText",
-                        fontFamily = GeistMono,
-                        fontSize = 10.sp,
-                        color = cAmber.copy(alpha = 0.85f),
-                        maxLines = 1
-                    )
-                    if (tempText.isNotBlank()) {
-                        Text(
-                            text = "• $tempText",
-                            fontFamily = GeistMono,
-                            fontSize = 10.sp,
-                            color = cAmber.copy(alpha = 0.85f),
-                            maxLines = 1
-                        )
-                    }
-                    Text(
-                        text = if (isCharging) "• ⚡$batteryText" else "• $batteryText",
-                        fontFamily = GeistMono,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = cAmber.copy(alpha = if (isCharging) chargeAlpha else 0.88f),
-                        maxLines = 1
-                    )
-                }
-                if (finishClockShort.isNotBlank() || clockShort.isNotBlank()) {
-                    Text(
-                        text = "$clockShort  $finishClockShort  •  2× TAP WAKE",
-                        fontFamily = GeistMono,
-                        fontSize = 8.5.sp,
-                        color = cAmber.copy(alpha = 0.55f),
-                        maxLines = 1
-                    )
-                }
-                if (progressFraction != null) {
-                    Box(
-                        modifier = Modifier
-                            .width(136.dp)
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(progressFraction.coerceIn(0.02f, 1f))
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(cRec)
-                        )
-                    }
-                }
-            }
+            OledCompactDriftStrip(
+                drift = currentDrift,
+                compactShotsText = compactShotsText,
+                elapsedText = elapsedText,
+                tempText = tempText,
+                batteryText = batteryText,
+                isCharging = isCharging,
+                chargeAlpha = chargeAlpha,
+                clockShort = clockShort,
+                finishClockShort = finishClockShort,
+                progressFraction = progressFraction,
+                cRec = cRec,
+                cAmber = cAmber
+            )
         } else {
-            // STATE 2: FULL-SCREEN colorful telemetry HUD
-            val safeLuma = if (lumaText == "0" || lumaText.isBlank()) "--" else lumaText
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 48.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(cRec)
-                        )
-                        Text(
-                            text = "OLED SAFE • $modeLabel",
-                            fontFamily = GeistMono,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp,
-                            color = cSky
-                        )
-                    }
-                    Text(
-                        text = "DIM IN ${collapseRemainingSec}s",
-                        fontFamily = GeistMono,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = cAmber
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp)
-                ) {
-                    Text(
-                        text = clockFull,
-                        fontFamily = GeistMono,
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
-                        color = cViolet
-                    )
-                    Text(
-                        text = "ELAPSED $elapsedText",
-                        fontFamily = GeistMono,
-                        fontSize = 13.sp,
-                        color = cMuted
-                    )
-
-                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Text(
-                            text = primaryText,
-                            fontFamily = GeistMono,
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFF5F5F7)
-                        )
-                        Text(
-                            text = evText,
-                            fontFamily = GeistMono,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = cAmber
-                        )
-                    }
-
-                    if (progressFraction != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.10f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progressFraction.coerceIn(0.02f, 1f))
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(cRec)
-                            )
-                        }
-                    }
-
-                    if (!secondaryText.isNullOrBlank()) {
-                        Text(
-                            text = secondaryText,
-                            fontFamily = GeistMono,
-                            fontSize = 13.sp,
-                            color = cMuted
-                        )
-                    }
-
-                    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(text = "S $shutterText", fontFamily = GeistMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cSky)
-                        Text(text = "ISO $isoText", fontFamily = GeistMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cAmber)
-                        Text(text = "LUMA $safeLuma", fontFamily = GeistMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cViolet)
-                    }
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(text = "INT $intervalText", fontFamily = GeistMono, fontSize = 13.sp, color = cMuted)
-                            Text(text = "NEXT $nextShotText", fontFamily = GeistMono, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cSky)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.08f))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(nextShotFraction.coerceIn(0f, 1f))
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(cSky)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (isCharging) "⚡ BAT $batteryText" else "BAT $batteryText",
-                            fontFamily = GeistMono,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = cBat,
-                            modifier = Modifier.alpha(if (isCharging) chargeAlpha else 1f)
-                        )
-                        Text(text = "FREE $storageText", fontFamily = GeistMono, fontSize = 13.sp, color = cSky)
-                        Text(
-                            text = "LATE $lateCountText",
-                            fontFamily = GeistMono,
-                            fontSize = 13.sp,
-                            color = if (lateCountText != "0") cAmber else cMuted
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Tap minimize • Double-tap or Hold to wake",
-                    fontFamily = GeistMono,
-                    fontSize = 11.sp,
-                    color = Color(0xFF6B7280)
-                )
-            }
+            OledExpandedTelemetryHud(
+                modeLabel = modeLabel,
+                collapseRemainingSec = collapseRemainingSec,
+                clockFull = clockFull,
+                elapsedText = elapsedText,
+                primaryText = primaryText,
+                secondaryText = secondaryText,
+                evText = evText,
+                shutterText = shutterText,
+                isoText = isoText,
+                lumaText = lumaText,
+                intervalText = intervalText,
+                nextShotText = nextShotText,
+                nextShotFraction = nextShotFraction,
+                batteryText = batteryText,
+                isCharging = isCharging,
+                chargeAlpha = chargeAlpha,
+                storageText = storageText,
+                lateCountText = lateCountText,
+                progressFraction = progressFraction,
+                cRec = cRec,
+                cBat = cBat,
+                cSky = cSky,
+                cAmber = cAmber,
+                cViolet = cViolet,
+                cMuted = cMuted
+            )
         }
+    }
+}
+
+@Composable
+private fun OledCompactDriftStrip(
+    drift: IntOffset,
+    compactShotsText: String,
+    elapsedText: String,
+    tempText: String,
+    batteryText: String,
+    isCharging: Boolean,
+    chargeAlpha: Float,
+    clockShort: String,
+    finishClockShort: String,
+    progressFraction: Float?,
+    cRec: Color,
+    cAmber: Color
+) {
+    Column(
+        modifier = Modifier.offset { drift },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(cRec))
+            Text(text = compactShotsText, fontFamily = GeistMono, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = cAmber, maxLines = 1)
+            Text(text = "• $elapsedText", fontFamily = GeistMono, fontSize = 10.sp, color = cAmber.copy(alpha = 0.85f), maxLines = 1)
+            if (tempText.isNotBlank()) {
+                Text(text = "• $tempText", fontFamily = GeistMono, fontSize = 10.sp, color = cAmber.copy(alpha = 0.85f), maxLines = 1)
+            }
+            Text(
+                text = if (isCharging) "• ⚡$batteryText" else "• $batteryText",
+                fontFamily = GeistMono,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = cAmber.copy(alpha = if (isCharging) chargeAlpha else 0.88f),
+                maxLines = 1
+            )
+        }
+        if (finishClockShort.isNotBlank() || clockShort.isNotBlank()) {
+            Text(
+                text = "$clockShort  $finishClockShort  •  2× TAP WAKE",
+                fontFamily = GeistMono,
+                fontSize = 8.5.sp,
+                color = cAmber.copy(alpha = 0.55f),
+                maxLines = 1
+            )
+        }
+        if (progressFraction != null) {
+            OledThinProgressBar(
+                fraction = progressFraction.coerceIn(0.02f, 1f),
+                fillColor = cRec,
+                trackAlpha = 0.08f,
+                modifier = Modifier.width(136.dp).height(2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OledExpandedTelemetryHud(
+    modeLabel: String,
+    collapseRemainingSec: Int,
+    clockFull: String,
+    elapsedText: String,
+    primaryText: String,
+    secondaryText: String?,
+    evText: String,
+    shutterText: String,
+    isoText: String,
+    lumaText: String,
+    intervalText: String,
+    nextShotText: String,
+    nextShotFraction: Float,
+    batteryText: String,
+    isCharging: Boolean,
+    chargeAlpha: Float,
+    storageText: String,
+    lateCountText: String,
+    progressFraction: Float?,
+    cRec: Color,
+    cBat: Color,
+    cSky: Color,
+    cAmber: Color,
+    cViolet: Color,
+    cMuted: Color
+) {
+    val safeLuma = if (lumaText == "0" || lumaText.isBlank()) "--" else lumaText
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 48.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        OledExpandedHeader(modeLabel, collapseRemainingSec, cRec, cSky, cAmber)
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Text(text = clockFull, fontFamily = GeistMono, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = cViolet)
+            Text(text = "ELAPSED $elapsedText", fontFamily = GeistMono, fontSize = 13.sp, color = cMuted)
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                Text(text = primaryText, fontFamily = GeistMono, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF5F5F7))
+                Text(text = evText, fontFamily = GeistMono, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = cAmber)
+            }
+            if (progressFraction != null) {
+                OledThinProgressBar(progressFraction.coerceIn(0.02f, 1f), cRec, 0.10f, Modifier.fillMaxWidth().height(4.dp))
+            }
+            if (!secondaryText.isNullOrBlank()) {
+                Text(text = secondaryText, fontFamily = GeistMono, fontSize = 13.sp, color = cMuted)
+            }
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(text = "S $shutterText", fontFamily = GeistMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cSky)
+                Text(text = "ISO $isoText", fontFamily = GeistMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cAmber)
+                Text(text = "LUMA $safeLuma", fontFamily = GeistMono, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = cViolet)
+            }
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = "INT $intervalText", fontFamily = GeistMono, fontSize = 13.sp, color = cMuted)
+                    Text(text = "NEXT $nextShotText", fontFamily = GeistMono, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = cSky)
+                }
+                OledThinProgressBar(nextShotFraction.coerceIn(0f, 1f), cSky, 0.08f, Modifier.fillMaxWidth().height(3.dp))
+            }
+            OledBottomMetricsRow(batteryText, isCharging, chargeAlpha, storageText, lateCountText, cBat, cSky, cAmber, cMuted)
+        }
+
+        Text(text = "Tap minimize • Double-tap or Hold to wake", fontFamily = GeistMono, fontSize = 11.sp, color = Color(0xFF6B7280))
+    }
+}
+
+@Composable
+private fun OledExpandedHeader(
+    modeLabel: String,
+    collapseRemainingSec: Int,
+    cRec: Color,
+    cSky: Color,
+    cAmber: Color
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(cRec))
+            Text(text = "OLED SAFE • $modeLabel", fontFamily = GeistMono, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = cSky)
+        }
+        Text(text = "DIM IN ${collapseRemainingSec}s", fontFamily = GeistMono, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = cAmber)
+    }
+}
+
+@Composable
+private fun OledBottomMetricsRow(
+    batteryText: String,
+    isCharging: Boolean,
+    chargeAlpha: Float,
+    storageText: String,
+    lateCountText: String,
+    cBat: Color,
+    cSky: Color,
+    cAmber: Color,
+    cMuted: Color
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(
+            text = if (isCharging) "⚡ BAT $batteryText" else "BAT $batteryText",
+            fontFamily = GeistMono,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = cBat,
+            modifier = Modifier.alpha(if (isCharging) chargeAlpha else 1f)
+        )
+        Text(text = "FREE $storageText", fontFamily = GeistMono, fontSize = 13.sp, color = cSky)
+        Text(
+            text = "LATE $lateCountText",
+            fontFamily = GeistMono,
+            fontSize = 13.sp,
+            color = if (lateCountText != "0") cAmber else cMuted
+        )
+    }
+}
+
+@Composable
+private fun OledThinProgressBar(
+    fraction: Float,
+    fillColor: Color,
+    trackAlpha: Float,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color.White.copy(alpha = trackAlpha))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction)
+                .height(4.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(fillColor)
+        )
     }
 }

@@ -135,7 +135,6 @@ fun ProCamCaptureScreen(
     val liveExpNs by cameraController.liveExposureNs.collectAsState()
     val liveIso by cameraController.liveIso.collectAsState()
     val actualFocus by cameraController.actualFocusDiopters.collectAsState()
-
     val focusSupported = (selectedLens?.minFocusDistanceDiopters ?: 0f) > 0.05f
 
     DisposableEffect(Unit) {
@@ -146,15 +145,12 @@ fun ProCamCaptureScreen(
     }
 
     BackHandler {
-        if (guideOpen) {
-            guideOpen = false
-        } else {
+        if (guideOpen) guideOpen = false else {
             activeJob?.cancel()
             onBack()
         }
     }
 
-    // Periodic lightweight Zebra & Focus Peaking analysis when enabled and idle
     LaunchedEffect(showZebra, showPeak, runState.running) {
         if ((!showZebra && !showPeak) || runState.running) {
             zebraBitmap = null
@@ -163,9 +159,7 @@ fun ProCamCaptureScreen(
         }
         while (showZebra || showPeak) {
             val tv = textureViewRef
-            val snap = if (tv != null && tv.isAvailable) {
-                runCatching { tv.getBitmap(240, 135) }.getOrNull()
-            } else null
+            val snap = if (tv != null && tv.isAvailable) runCatching { tv.getBitmap(240, 135) }.getOrNull() else null
             if (snap != null) {
                 withContext(Dispatchers.Default) {
                     if (showZebra) zebraBitmap = ZebraExposureEngine.analyze(snap).overlayBitmap
@@ -189,73 +183,21 @@ fun ProCamCaptureScreen(
             baseTiltRoll = rollDeg
             val expToUse = if (liveExpNs > 0L) liveExpNs else 20_000_000L
             val isoToUse = if (liveIso > 0) liveIso else 200
-            val focusToUse = actualFocus
-
             activeJob = scope.launch {
                 runState = ProCamRunState(running = true, statusText = "LOCKING AE/AF/AWB…")
                 try {
-                    when (mode) {
-                        ProCamMode.AEB_BRACKET -> {
-                            val res = AebCaptureEngine.run(
-                                context, cameraController, config, expToUse, isoToUse, focusToUse
-                            ) { c, t, msg ->
-                                runState = runState.copy(completedCount = c, targetCount = t, statusText = msg)
-                            }
-                            runState = ProCamRunState(lastResult = res, statusText = "DONE")
-                        }
-                        ProCamMode.LIVE_ND -> {
-                            val res = LiveNdEngine.run(
-                                context, cameraController, horizonSensor, config, expToUse, isoToUse, focusToUse
-                            ) { c, t, msg, warn ->
-                                runState = runState.copy(
-                                    completedCount = c, targetCount = t, statusText = msg, bumpWarning = warn
-                                )
-                            }
-                            runState = ProCamRunState(lastResult = res, statusText = "DONE")
-                        }
-                        ProCamMode.LIVE_COMPOSITE -> {
-                            LiveCompositeEngine.run(
-                                context, cameraController, config, expToUse, isoToUse, focusToUse,
-                                onFramePreview = { cnt, bmp, msg ->
-                                    runState = runState.copy(
-                                        completedCount = cnt,
-                                        targetCount = 0,
-                                        statusText = msg,
-                                        liveCompositeThumb = bmp
-                                    )
-                                },
-                                onFinalSaved = { res ->
-                                    runState = ProCamRunState(lastResult = res, statusText = "DONE")
-                                }
-                            )
-                        }
-                        ProCamMode.ASTRO_STACK -> {
-                            val res = AstroStackEngine.run(
-                                context, cameraController, thermalGuard, config
-                            ) { c, t, msg, dim ->
-                                runState = runState.copy(
-                                    completedCount = c, targetCount = t, statusText = msg, oledDimmed = dim
-                                )
-                            }
-                            runState = ProCamRunState(lastResult = res, statusText = "DONE")
-                        }
-                        ProCamMode.CROWD_ERASER -> {
-                            val res = CrowdEraserEngine.run(
-                                context, cameraController, config, expToUse, isoToUse, focusToUse
-                            ) { c, t, msg ->
-                                runState = runState.copy(completedCount = c, targetCount = t, statusText = msg)
-                            }
-                            runState = ProCamRunState(lastResult = res, statusText = "DONE")
-                        }
-                        ProCamMode.FOCUS_STACK -> {
-                            val res = FocusStackEngine.run(
-                                context, cameraController, config, expToUse, isoToUse
-                            ) { c, t, msg ->
-                                runState = runState.copy(completedCount = c, targetCount = t, statusText = msg)
-                            }
-                            runState = ProCamRunState(lastResult = res, statusText = "DONE")
-                        }
-                    }
+                    runProCamModeCapture(
+                        context = context,
+                        mode = mode,
+                        cameraController = cameraController,
+                        horizonSensor = horizonSensor,
+                        thermalGuard = thermalGuard,
+                        config = config,
+                        expToUse = expToUse,
+                        isoToUse = isoToUse,
+                        focusToUse = actualFocus,
+                        onStateUpdate = { transform -> runState = transform(runState) }
+                    )
                     GrailHaptics.confirm(view)
                 } catch (_: CancellationException) {
                     runState = runState.copy(running = false, oledDimmed = false)
@@ -268,13 +210,204 @@ fun ProCamCaptureScreen(
         }
     }
 
+    val expText = if (mode == ProCamMode.ASTRO_STACK) {
+        "${config.astroShutterSec}s • ISO ${config.astroIso} • MF ∞"
+    } else {
+        "${ExposureFormat.formatShutter(liveExpNs)} • ISO $liveIso"
+    }
+    val outText = proCamOutputLabel(mode, config)
+
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        // Full-screen Camera2 Viewfinder
+        // Single blur pass on one parent wrapper instead of blurring camera & HUD separately
+        Box(modifier = Modifier.fillMaxSize().then(if (guideOpen) Modifier.blur(14.dp) else Modifier)) {
+            ProCamViewfinderLayer(
+                mode = mode,
+                cameraController = cameraController,
+                selectedLens = selectedLens,
+                hasCameraPermission = hasCameraPermission,
+                isRunning = runState.running,
+                liveCompositeThumb = runState.liveCompositeThumb,
+                showGrid = showGrid,
+                showZebra = showZebra,
+                showPeak = showPeak,
+                zebraBitmap = zebraBitmap,
+                peakBitmap = peakBitmap,
+                accentColor = accentColor,
+                onTextureViewReady = { textureViewRef = it },
+                onRequestPermission = onRequestPermission
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .displayCutoutPadding()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                ProCamTopBar(
+                    title = mode.title,
+                    astroRedMode = astroRedMode,
+                    onBack = {
+                        activeJob?.cancel()
+                        onBack()
+                    },
+                    onOpenGuide = { guideOpen = true },
+                    onToggleAstroRedMode = onToggleAstroRedMode
+                )
+
+                ProCamCenterBanners(
+                    runState = runState,
+                    rollDeg = rollDeg,
+                    baseTiltRoll = baseTiltRoll,
+                    accentColor = accentColor,
+                    onDismissResult = { runState = runState.copy(lastResult = null) },
+                    onViewResult = { res ->
+                        res.outputUri?.let { uri ->
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "image/jpeg")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(intent)
+                            }
+                        }
+                    }
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OverlayToggleRow(
+                        rollDeg = rollDeg,
+                        showGrid = showGrid,
+                        showZebra = showZebra,
+                        showPeak = showPeak,
+                        accentColor = accentColor,
+                        onToggleGrid = { showGrid = !showGrid },
+                        onToggleZebra = { showZebra = !showZebra },
+                        onTogglePeak = { showPeak = !showPeak }
+                    )
+                    ProCamControlsDeck(
+                        mode = mode,
+                        config = config,
+                        runState = runState,
+                        exposureLabel = expText,
+                        outputLabel = outText,
+                        focusSupported = focusSupported,
+                        accentColor = accentColor,
+                        onUpdateConfig = { config = it },
+                        onShutterOrStop = startOrStopCapture
+                    )
+                }
+            }
+        }
+
+        if (runState.oledDimmed) {
+            ProCamOledDimOverlay(
+                statusText = runState.statusText,
+                onWake = { runState = runState.copy(oledDimmed = false) }
+            )
+        }
+
+        if (guideOpen) {
+            ProCamGuideModal(
+                mode = mode,
+                accentColor = accentColor,
+                onClose = { guideOpen = false }
+            )
+        }
+    }
+}
+
+private fun proCamOutputLabel(mode: ProCamMode, config: ProCamModeConfig): String = when (mode) {
+    ProCamMode.AEB_BRACKET -> if (config.aebAutoFusion) "${config.aebFrames}F + HDR" else "${config.aebFrames}F SET"
+    ProCamMode.LIVE_ND -> "ND${config.liveNdFrames} SILK JPG"
+    ProCamMode.LIVE_COMPOSITE -> "LIGHTEN LIVE"
+    ProCamMode.ASTRO_STACK -> "${config.astroFrames}F STACK"
+    ProCamMode.CROWD_ERASER -> "${config.eraserFrames}F MEDIAN"
+    ProCamMode.FOCUS_STACK -> "${config.focusSlices}F + MERGED"
+}
+
+private suspend fun runProCamModeCapture(
+    context: android.content.Context,
+    mode: ProCamMode,
+    cameraController: Camera2Controller,
+    horizonSensor: HorizonSensor,
+    thermalGuard: ThermalGuard,
+    config: ProCamModeConfig,
+    expToUse: Long,
+    isoToUse: Int,
+    focusToUse: Float,
+    onStateUpdate: ((ProCamRunState) -> ProCamRunState) -> Unit
+) {
+    when (mode) {
+        ProCamMode.AEB_BRACKET -> {
+            val res = AebCaptureEngine.run(context, cameraController, config, expToUse, isoToUse, focusToUse) { c, t, msg ->
+                onStateUpdate { it.copy(completedCount = c, targetCount = t, statusText = msg) }
+            }
+            onStateUpdate { ProCamRunState(lastResult = res, statusText = "DONE") }
+        }
+        ProCamMode.LIVE_ND -> {
+            val res = LiveNdEngine.run(context, cameraController, horizonSensor, config, expToUse, isoToUse, focusToUse) { c, t, msg, warn ->
+                onStateUpdate { it.copy(completedCount = c, targetCount = t, statusText = msg, bumpWarning = warn) }
+            }
+            onStateUpdate { ProCamRunState(lastResult = res, statusText = "DONE") }
+        }
+        ProCamMode.LIVE_COMPOSITE -> {
+            LiveCompositeEngine.run(
+                context, cameraController, config, expToUse, isoToUse, focusToUse,
+                onFramePreview = { cnt, bmp, msg ->
+                    onStateUpdate { it.copy(completedCount = cnt, targetCount = 0, statusText = msg, liveCompositeThumb = bmp) }
+                },
+                onFinalSaved = { res ->
+                    onStateUpdate { ProCamRunState(lastResult = res, statusText = "DONE") }
+                }
+            )
+        }
+        ProCamMode.ASTRO_STACK -> {
+            val res = AstroStackEngine.run(context, cameraController, thermalGuard, config) { c, t, msg, dim ->
+                onStateUpdate { it.copy(completedCount = c, targetCount = t, statusText = msg, oledDimmed = dim) }
+            }
+            onStateUpdate { ProCamRunState(lastResult = res, statusText = "DONE") }
+        }
+        ProCamMode.CROWD_ERASER -> {
+            val res = CrowdEraserEngine.run(context, cameraController, config, expToUse, isoToUse, focusToUse) { c, t, msg ->
+                onStateUpdate { it.copy(completedCount = c, targetCount = t, statusText = msg) }
+            }
+            onStateUpdate { ProCamRunState(lastResult = res, statusText = "DONE") }
+        }
+        ProCamMode.FOCUS_STACK -> {
+            val res = FocusStackEngine.run(context, cameraController, config, expToUse, isoToUse) { c, t, msg ->
+                onStateUpdate { it.copy(completedCount = c, targetCount = t, statusText = msg) }
+            }
+            onStateUpdate { ProCamRunState(lastResult = res, statusText = "DONE") }
+        }
+    }
+}
+
+@Composable
+private fun ProCamViewfinderLayer(
+    mode: ProCamMode,
+    cameraController: Camera2Controller,
+    selectedLens: CameraLensInfo?,
+    hasCameraPermission: Boolean,
+    isRunning: Boolean,
+    liveCompositeThumb: Bitmap?,
+    showGrid: Boolean,
+    showZebra: Boolean,
+    showPeak: Boolean,
+    zebraBitmap: Bitmap?,
+    peakBitmap: Bitmap?,
+    accentColor: Color,
+    onTextureViewReady: (TextureView) -> Unit,
+    onRequestPermission: () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
         if (hasCameraPermission && selectedLens != null) {
             AndroidView(
                 factory = { ctx ->
                     TextureView(ctx).apply {
-                        textureViewRef = this
+                        onTextureViewReady(this)
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                                 cameraController.openCamera(
@@ -282,7 +415,7 @@ fun ProCamCaptureScreen(
                                     texture = st,
                                     exposureNs = 10_000_000L,
                                     iso = 200,
-                                    focusDiopters = if (mode == ProCamMode.ASTRO_STACK) 0f else 0f,
+                                    focusDiopters = 0f,
                                     lockAwb = false,
                                     enableRaw = false
                                 )
@@ -298,23 +431,16 @@ fun ProCamCaptureScreen(
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (guideOpen) Modifier.blur(14.dp) else Modifier)
-                    .pointerInput(runState.running) {
+                    .pointerInput(isRunning) {
                         detectTapGestures { offset ->
-                            if (!runState.running && size.width > 0 && size.height > 0) {
-                                cameraController.triggerTapToFocus(
-                                    offset.x / size.width,
-                                    offset.y / size.height
-                                )
+                            if (!isRunning && size.width > 0 && size.height > 0) {
+                                cameraController.triggerTapToFocus(offset.x / size.width, offset.y / size.height)
                             }
                         }
                     }
             )
         } else {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     text = "TAP TO GRANT CAMERA PERMISSION",
                     fontFamily = GeistMono,
@@ -325,183 +451,83 @@ fun ProCamCaptureScreen(
             }
         }
 
-        // Live Composite real-time blend preview
-        val compBmp = runState.liveCompositeThumb
-        if (mode == ProCamMode.LIVE_COMPOSITE && runState.running && compBmp != null) {
+        if (mode == ProCamMode.LIVE_COMPOSITE && isRunning && liveCompositeThumb != null) {
             Image(
-                bitmap = compBmp.asImageBitmap(),
+                bitmap = liveCompositeThumb.asImageBitmap(),
                 contentDescription = "Live Composite Preview",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
         }
+        if (showGrid) RuleOfThirdsGridOverlay(modifier = Modifier.fillMaxSize())
+        if (showZebra && !isRunning && zebraBitmap != null) {
+            Image(bitmap = zebraBitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+        }
+        if (showPeak && !isRunning && peakBitmap != null) {
+            Image(bitmap = peakBitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
 
-        // Optional Grid, Zebra & Focus Peaking overlays
-        if (showGrid) {
-            RuleOfThirdsGridOverlay(modifier = Modifier.fillMaxSize())
-        }
-        zebraBitmap?.let { zb ->
-            if (showZebra && !runState.running) {
-                Image(
-                    bitmap = zb.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-        peakBitmap?.let { pb ->
-            if (showPeak && !runState.running) {
-                Image(
-                    bitmap = pb.asImageBitmap(),
-                    contentDescription = null,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
-
-        // Main Chrome Overlay (Top Bar + Overlays + Bottom Deck)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (guideOpen) Modifier.blur(14.dp) else Modifier)
-                .displayCutoutPadding()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            ProCamTopBar(
-                title = mode.title,
-                astroRedMode = astroRedMode,
-                onBack = {
-                    activeJob?.cancel()
-                    onBack()
-                },
-                onOpenGuide = { guideOpen = true },
-                onToggleAstroRedMode = onToggleAstroRedMode
+@Composable
+private fun ProCamCenterBanners(
+    runState: ProCamRunState,
+    rollDeg: Float,
+    baseTiltRoll: Float,
+    accentColor: Color,
+    onDismissResult: () -> Unit,
+    onViewResult: (ProCamResult) -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        val liveBump = if (runState.running && abs(rollDeg - baseTiltRoll) > 0.35f) {
+            "TILT BUMP ${String.format(Locale.US, "%.2f°", abs(rollDeg - baseTiltRoll))} (>0.35°)"
+        } else runState.bumpWarning
+        if (!liveBump.isNullOrBlank()) StatusWarningBanner(text = liveBump, color = CamAmber)
+        runState.errorMessage?.let { err -> StatusWarningBanner(text = err, color = CamVermilion) }
+        runState.lastResult?.let { res ->
+            ProCamResultToast(
+                result = res,
+                accentColor = accentColor,
+                onDismiss = onDismissResult,
+                onView = { onViewResult(res) }
             )
-
-            // Center warning / quick overlay strip
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                val bumpWarn = runState.bumpWarning
-                val liveBump = if (runState.running && abs(rollDeg - baseTiltRoll) > 0.35f) {
-                    "TILT BUMP ${String.format(Locale.US, "%.2f°", abs(rollDeg - baseTiltRoll))} (>0.35°)"
-                } else bumpWarn
-
-                if (!liveBump.isNullOrBlank()) {
-                    StatusWarningBanner(text = liveBump, color = CamAmber)
-                }
-                runState.errorMessage?.let { err ->
-                    StatusWarningBanner(text = err, color = CamVermilion)
-                }
-                runState.lastResult?.let { res ->
-                    ProCamResultToast(
-                        result = res,
-                        accentColor = accentColor,
-                        onDismiss = { runState = runState.copy(lastResult = null) },
-                        onView = {
-                            res.outputUri?.let { uri ->
-                                runCatching {
-                                    val intent = Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "image/jpeg")
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(intent)
-                                }
-                            }
-                        }
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OverlayToggleRow(
-                    rollDeg = rollDeg,
-                    showGrid = showGrid,
-                    showZebra = showZebra,
-                    showPeak = showPeak,
-                    accentColor = accentColor,
-                    onToggleGrid = { showGrid = !showGrid },
-                    onToggleZebra = { showZebra = !showZebra },
-                    onTogglePeak = { showPeak = !showPeak }
-                )
-
-                val expText = if (mode == ProCamMode.ASTRO_STACK) {
-                    "${config.astroShutterSec}s • ISO ${config.astroIso} • MF ∞"
-                } else {
-                    "${ExposureFormat.formatShutter(liveExpNs)} • ISO $liveIso"
-                }
-                val outText = when (mode) {
-                    ProCamMode.AEB_BRACKET -> if (config.aebAutoFusion) "${config.aebFrames}F + HDR" else "${config.aebFrames}F SET"
-                    ProCamMode.LIVE_ND -> "ND${config.liveNdFrames} SILK JPG"
-                    ProCamMode.LIVE_COMPOSITE -> "LIGHTEN LIVE"
-                    ProCamMode.ASTRO_STACK -> "${config.astroFrames}F STACK"
-                    ProCamMode.CROWD_ERASER -> "${config.eraserFrames}F MEDIAN"
-                    ProCamMode.FOCUS_STACK -> "${config.focusSlices}F + MERGED"
-                }
-
-                ProCamControlsDeck(
-                    mode = mode,
-                    config = config,
-                    runState = runState,
-                    exposureLabel = expText,
-                    outputLabel = outText,
-                    focusSupported = focusSupported,
-                    accentColor = accentColor,
-                    onUpdateConfig = { config = it },
-                    onShutterOrStop = startOrStopCapture
-                )
-            }
         }
+    }
+}
 
-        // Astro OLED Auto-Dim Overlay during long captures
-        if (runState.oledDimmed) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.90f))
-                    .clickable { runState = runState.copy(oledDimmed = false) },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = runState.statusText,
-                        fontFamily = GeistMono,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = Color(0xFFEF4444)
-                    )
-                    Text(
-                        text = "OLED STEALTH ACTIVE • TAP TO PEEK",
-                        fontFamily = GeistMono,
-                        fontSize = 9.5.sp,
-                        color = Color(0xFF636B78)
-                    )
-                }
-            }
+@Composable
+private fun ProCamOledDimOverlay(statusText: String, onWake: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.90f))
+            .clickable(onClick = onWake),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(text = statusText, fontFamily = GeistMono, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFEF4444))
+            Text(text = "OLED STEALTH ACTIVE • TAP TO PEEK", fontFamily = GeistMono, fontSize = 9.5.sp, color = Color(0xFF636B78))
         }
+    }
+}
 
-        if (guideOpen) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.56f))
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                ProCamTextGuideSheet(
-                    mode = mode,
-                    accentColor = accentColor,
-                    onClose = { guideOpen = false }
-                )
-            }
-        }
+@Composable
+private fun ProCamGuideModal(mode: ProCamMode, accentColor: Color, onClose: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.56f))
+            .displayCutoutPadding()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        ProCamTextGuideSheet(mode = mode, accentColor = accentColor, onClose = onClose)
     }
 }
 

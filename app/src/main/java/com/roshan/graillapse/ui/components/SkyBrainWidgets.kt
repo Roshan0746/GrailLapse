@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -436,7 +437,7 @@ fun CameraSkyPhasePill(
 
             Column(
                 modifier = Modifier
-                    .width(236.dp)
+                    .widthIn(max = 236.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xDE0E0F11))
                     .border(1.dp, SbSky.copy(alpha = 0.45f), RoundedCornerShape(16.dp))

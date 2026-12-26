@@ -8,6 +8,7 @@ import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.util.SizeF
+import android.view.Surface
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,14 +33,17 @@ data class ArOrientationState(
 
 /**
  * Anti-Drift Sensor Fusion for Offline Sky AR:
- * - Monitors magnetic field (µT): NORMAL (<65), ELEVATED (65..75), INTERFERENCE (>75).
+ * - Monitors magnetic field (µT): NORMAL (<65), ELEVATED (65..75), INTERFERENCE (>75),
+ *   throttled to ~4 Hz or delta >= 1.0 µT so Compose never recomposes unnecessarily.
+ * - Remaps coordinate axes dynamically for ROTATION_0 / ROTATION_90 / ROTATION_180 / ROTATION_270.
  * - Pre-lock: TYPE_ROTATION_VECTOR with shortest-angle SLERP smoothing.
  * - Post-lock: switches to TYPE_GAME_ROTATION_VECTOR (Gyro + Accel, immune to tripod metal bias)
  *   anchored seamlessly to the calibrated azimuth offset.
  */
 class ArOrientationTracker(
     context: Context,
-    initialAzimuthOffsetDeg: Float = 0f
+    initialAzimuthOffsetDeg: Float = 0f,
+    initialDisplayRotation: Int = Surface.ROTATION_0
 ) : SensorEventListener {
 
     private val sensorManager = context.applicationContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
@@ -56,13 +60,22 @@ class ArOrientationTracker(
     private var smoothRoll = 0f
     private var hasSeed = false
 
+    @Volatile private var displayRotation: Int = initialDisplayRotation
     @Volatile var azimuthOffsetDeg: Float = initialAzimuthOffsetDeg
     @Volatile private var gyroHoldActive: Boolean = false
     @Volatile private var gameAnchorDeltaDeg: Float = 0f
     @Volatile private var lastRawGameAzDeg: Float = 0f
 
+    private var lastMagEmitMs: Long = 0L
+    private var lastMagUt: Float = -100f
+    private var lastMagHealth: MagHealth = MagHealth.NORMAL
+
     private val _state = MutableStateFlow(ArOrientationState())
     val state: StateFlow<ArOrientationState> = _state.asStateFlow()
+
+    fun updateDisplayRotation(rotation: Int) {
+        displayRotation = rotation
+    }
 
     fun start() {
         rotSensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
@@ -107,7 +120,17 @@ class ArOrientationTracker(
                     uT >= 65f -> MagHealth.ELEVATED
                     else -> MagHealth.NORMAL
                 }
-                _state.value = _state.value.copy(magMicroTesla = uT, magHealth = health)
+                val nowMs = System.currentTimeMillis()
+                // Throttle UI emissions to ~4 Hz (250ms) OR meaningful >= 1.0 µT change / health change
+                if (health != lastMagHealth ||
+                    nowMs - lastMagEmitMs >= 250L ||
+                    abs(uT - lastMagUt) >= 1.0f
+                ) {
+                    lastMagEmitMs = nowMs
+                    lastMagUt = uT
+                    lastMagHealth = health
+                    _state.value = _state.value.copy(magMicroTesla = uT, magHealth = health)
+                }
             }
 
             Sensor.TYPE_ROTATION_VECTOR -> {
@@ -129,13 +152,14 @@ class ArOrientationTracker(
 
     private fun extractCameraAngles(rotVec: FloatArray): Triple<Float, Float, Float> {
         SensorManager.getRotationMatrixFromVector(rawRotMat, rotVec)
-        // Portrait AR camera looking outward along device -Z mapped to horizontal azimuth/pitch
-        SensorManager.remapCoordinateSystem(
-            rawRotMat,
-            SensorManager.AXIS_X,
-            SensorManager.AXIS_Z,
-            remappedRotMat
-        )
+        // Remap rear-camera (-Z look axis) for current display rotation
+        val (worldAxisX, worldAxisY) = when (displayRotation) {
+            Surface.ROTATION_90 -> SensorManager.AXIS_Z to SensorManager.AXIS_MINUS_X
+            Surface.ROTATION_180 -> SensorManager.AXIS_MINUS_X to SensorManager.AXIS_MINUS_Z
+            Surface.ROTATION_270 -> SensorManager.AXIS_MINUS_Z to SensorManager.AXIS_X
+            else -> SensorManager.AXIS_X to SensorManager.AXIS_Z
+        }
+        SensorManager.remapCoordinateSystem(rawRotMat, worldAxisX, worldAxisY, remappedRotMat)
         SensorManager.getOrientation(remappedRotMat, orientAngles)
         val az = wrap360(Math.toDegrees(orientAngles[0].toDouble()).toFloat())
         val pitch = (-Math.toDegrees(orientAngles[1].toDouble()).toFloat()).coerceIn(-89f, 89f)
@@ -172,27 +196,35 @@ class ArOrientationTracker(
         }
 
         /**
-         * Queries real Camera2 horizontal & vertical FOV from focal length + physical sensor size.
-         * Fallback: 62°H / 48°V.
+         * Queries real Camera2 horizontal & vertical FOV from focal length + physical sensor size,
+         * matching portrait or landscape orientation from [displayRotation].
+         * Fallback: 62°H / 48°V (portrait) or 76°H / 58°V (landscape).
          */
-        fun probeCameraFov(context: Context, cameraId: String?): Pair<Float, Float> {
-            if (cameraId.isNullOrBlank()) return 62f to 48f
+        fun probeCameraFov(
+            context: Context,
+            cameraId: String?,
+            displayRotation: Int = Surface.ROTATION_0
+        ): Pair<Float, Float> {
+            val isLandscape = displayRotation == Surface.ROTATION_90 || displayRotation == Surface.ROTATION_270
+            val fallback = if (isLandscape) 76f to 58f else 62f to 48f
+            if (cameraId.isNullOrBlank()) return fallback
             return runCatching {
                 val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
                 val chars = cm.getCameraCharacteristics(cameraId)
                 val focal = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
                 val size: SizeF? = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
                 if (focal != null && focal > 0f && size != null && size.width > 0f && size.height > 0f) {
-                    // In portrait mode, vertical sensor side maps to horizontal screen width
                     val shortSide = minOf(size.width, size.height)
                     val longSide = maxOf(size.width, size.height)
-                    val hFov = Math.toDegrees(2.0 * atan((shortSide / (2.0 * focal)))).toFloat().coerceIn(30f, 120f)
-                    val vFov = Math.toDegrees(2.0 * atan((longSide / (2.0 * focal)))).toFloat().coerceIn(25f, 120f)
+                    val widthSensor = if (isLandscape) longSide else shortSide
+                    val heightSensor = if (isLandscape) shortSide else longSide
+                    val hFov = Math.toDegrees(2.0 * atan((widthSensor / (2.0 * focal)))).toFloat().coerceIn(30f, 120f)
+                    val vFov = Math.toDegrees(2.0 * atan((heightSensor / (2.0 * focal)))).toFloat().coerceIn(25f, 120f)
                     hFov to vFov
                 } else {
-                    62f to 48f
+                    fallback
                 }
-            }.getOrDefault(62f to 48f)
+            }.getOrDefault(fallback)
         }
     }
 }

@@ -1817,7 +1817,7 @@ fun CaptureSetupScreen(
 
                 Column(
                     modifier = Modifier
-                        .width(276.dp)
+                        .widthIn(max = 276.dp)
                         .fillMaxHeight()
                         .grailGlassChrome(
                             cornerRadius = 20.dp,
@@ -2082,7 +2082,7 @@ fun CaptureSetupScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .width(326.dp)
+                    .widthIn(max = 326.dp)
                     .grailFrostedGlass(cornerRadius = 24.dp, topColor = Color(0xEB181B22), bottomColor = Color(0xF50A0B0E))
                     .border(1.dp, accent.copy(alpha = 0.60f), RoundedCornerShape(24.dp))
                     .padding(18.dp),

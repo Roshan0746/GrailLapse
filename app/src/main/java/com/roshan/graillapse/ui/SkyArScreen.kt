@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -64,6 +65,8 @@ import com.roshan.graillapse.ui.components.grailSpecularCard
 import com.roshan.graillapse.ui.skyar.MoonScaleMode
 import com.roshan.graillapse.ui.theme.GeistMono
 import com.roshan.graillapse.ui.theme.GeistSans
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -96,8 +99,18 @@ fun SkyArScreen(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val displayRotation = view.display?.rotation ?: android.view.Surface.ROTATION_0
 
-    val tracker = remember { ArOrientationTracker(context, initialAzimuthOffsetDeg) }
+    val tracker = remember {
+        ArOrientationTracker(
+            context = context,
+            initialAzimuthOffsetDeg = initialAzimuthOffsetDeg,
+            initialDisplayRotation = displayRotation
+        )
+    }
+    LaunchedEffect(displayRotation) {
+        tracker.updateDisplayRotation(displayRotation)
+    }
     DisposableEffect(tracker) {
         tracker.start()
         onDispose {
@@ -107,15 +120,22 @@ fun SkyArScreen(
     }
 
     val orientation by tracker.state.collectAsState()
-    val (hFovDeg, vFovDeg) = remember(selectedLens?.cameraId) {
-        ArOrientationTracker.probeCameraFov(context, selectedLens?.cameraId)
+    val (hFovDeg, vFovDeg) = remember(selectedLens?.cameraId, displayRotation) {
+        ArOrientationTracker.probeCameraFov(context, selectedLens?.cameraId, displayRotation)
     }
 
     var baseNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var scrubOffsetHours by remember { mutableFloatStateOf(0f) }
     val activeTimeMs = baseNowMs + (scrubOffsetHours * 3600_000f).toLong()
-    val scene = remember(activeTimeMs / 60_000L) {
-        AstroEphemerisEngine.computeScene(context, activeTimeMs)
+    val activeMinuteBucket = activeTimeMs / 60_000L
+    var scene by remember {
+        mutableStateOf(AstroEphemerisEngine.computeScene(context, activeTimeMs))
+    }
+    LaunchedEffect(activeMinuteBucket) {
+        val computed = withContext(Dispatchers.Default) {
+            AstroEphemerisEngine.computeScene(context, activeTimeMs)
+        }
+        scene = computed
     }
 
     var showSun by remember { mutableStateOf(true) }
@@ -138,126 +158,132 @@ fun SkyArScreen(
         }
     }
 
+    val modalOpen = guideOpen || infoOpen
+
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        if (hasCameraPermission && selectedLens != null) {
-            AndroidView(
-                factory = { ctx ->
-                    TextureView(ctx).apply {
-                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                                cameraController.openCamera(
-                                    lens = selectedLens,
-                                    texture = st,
-                                    exposureNs = 16_000_000L,
-                                    iso = 400,
-                                    focusDiopters = 0f,
-                                    lockAwb = false,
-                                    enableRaw = false
-                                )
-                            }
-                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                cameraController.closeCamera()
-                                return true
-                            }
-                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (guideOpen || infoOpen) Modifier.blur(12.dp) else Modifier)
-            )
-        }
-
-        SkyArCanvasOverlay(
-            scene = scene,
-            orientation = orientation,
-            hFovDeg = hFovDeg,
-            vFovDeg = vFovDeg,
-            showSun = showSun,
-            showMoon = showMoon,
-            showMilkyWay = showMw,
-            showDome = showDome,
-            moonScaleMode = moonScaleMode,
-            calibrateMode = calibrateMode,
-            onHorizontalScrubDeltaHours = { dh ->
-                scrubOffsetHours = (scrubOffsetHours + dh).coerceIn(-24f, 48f)
-            },
+        // Single parent wrapper applies at most ONE GPU blur pass when INFO/GUIDE opens
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (guideOpen || infoOpen) Modifier.blur(12.dp) else Modifier)
-        )
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (guideOpen || infoOpen) Modifier.blur(12.dp) else Modifier)
-                .displayCutoutPadding()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .then(if (modalOpen) Modifier.blur(12.dp) else Modifier)
         ) {
-            SkyArTopHud(
-                activeTimeMs = activeTimeMs,
-                isNow = kotlin.math.abs(scrubOffsetHours) < 0.05f,
+            if (hasCameraPermission && selectedLens != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                    // Enable Auto Exposure so daytime sky never blows out and night sky stays visible
+                                    cameraController.setAutoExposure(true)
+                                    cameraController.openCamera(
+                                        lens = selectedLens,
+                                        texture = st,
+                                        exposureNs = 16_000_000L,
+                                        iso = 400,
+                                        focusDiopters = 0f,
+                                        lockAwb = false,
+                                        enableRaw = false
+                                    )
+                                }
+                                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                    cameraController.closeCamera()
+                                    return true
+                                }
+                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            SkyArCanvasOverlay(
+                scene = scene,
+                orientation = orientation,
+                hFovDeg = hFovDeg,
+                vFovDeg = vFovDeg,
                 showSun = showSun,
                 showMoon = showMoon,
-                showMw = showMw,
+                showMilkyWay = showMw,
                 showDome = showDome,
-                onResetNow = {
-                    baseNowMs = System.currentTimeMillis()
-                    scrubOffsetHours = 0f
+                moonScaleMode = moonScaleMode,
+                calibrateMode = calibrateMode,
+                onHorizontalScrubDeltaHours = { dh ->
+                    scrubOffsetHours = (scrubOffsetHours + dh).coerceIn(-24f, 48f)
                 },
-                onToggleSun = { showSun = !showSun },
-                onToggleMoon = { showMoon = !showMoon },
-                onToggleMw = { showMw = !showMw },
-                onToggleDome = { showDome = !showDome },
-                onOpenGuide = { guideOpen = true },
-                onBack = onBack
+                modifier = Modifier.fillMaxSize()
             )
 
-            SkyArBottomDock(
-                orientation = orientation,
-                scrubOffsetHours = scrubOffsetHours,
-                moonScaleMode = moonScaleMode,
-                onSelectMoonScale = { moonScaleMode = it },
-                calibrateMode = calibrateMode,
-                calTarget = calTarget,
-                fineOffsetDeg = fineOffsetDeg,
-                hasPermission = hasCameraPermission,
-                onScrubHours = { scrubOffsetHours = it },
-                onToggleCalibrate = { calibrateMode = !calibrateMode },
-                onSelectCalTarget = { calTarget = it },
-                onFineOffsetChange = { delta ->
-                    fineOffsetDeg = delta
-                    tracker.azimuthOffsetDeg = delta
-                },
-                onLockCalibrated = {
-                    val targetAz = when (calTarget) {
-                        ArCalTarget.SUN -> scene.sunNow.azDeg
-                        ArCalTarget.MOON -> scene.moonNow.azDeg
-                        ArCalTarget.POLARIS -> scene.brightStars.firstOrNull { it.name == "Polaris" }?.azDeg ?: 0f
-                        ArCalTarget.AUTO_STAR -> scene.brightStars
-                            .filter { it.altDeg > 5f }
-                            .minByOrNull {
-                                kotlin.math.abs(ArOrientationTracker.wrap180(it.azDeg - orientation.azimuthDeg))
-                            }?.azDeg
-                    }
-                    val savedOffset = tracker.engageGyroHold(targetAz)
-                    fineOffsetDeg = savedOffset
-                    onSaveAzimuthOffset(savedOffset)
-                    GrailHaptics.confirm(view)
-                    calibrateMode = false
-                },
-                onReleaseGyroHold = {
-                    tracker.releaseGyroHold()
-                    GrailHaptics.tick(view)
-                },
-                onOpenInfo = { infoOpen = true },
-                onRequestPermission = onRequestPermission
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .displayCutoutPadding()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                SkyArTopHud(
+                    activeTimeMs = activeTimeMs,
+                    isNow = kotlin.math.abs(scrubOffsetHours) < 0.05f,
+                    showSun = showSun,
+                    showMoon = showMoon,
+                    showMw = showMw,
+                    showDome = showDome,
+                    onResetNow = {
+                        baseNowMs = System.currentTimeMillis()
+                        scrubOffsetHours = 0f
+                    },
+                    onToggleSun = { showSun = !showSun },
+                    onToggleMoon = { showMoon = !showMoon },
+                    onToggleMw = { showMw = !showMw },
+                    onToggleDome = { showDome = !showDome },
+                    onOpenGuide = { guideOpen = true },
+                    onBack = onBack
+                )
+
+                SkyArBottomDock(
+                    orientation = orientation,
+                    scrubOffsetHours = scrubOffsetHours,
+                    moonScaleMode = moonScaleMode,
+                    onSelectMoonScale = { moonScaleMode = it },
+                    calibrateMode = calibrateMode,
+                    calTarget = calTarget,
+                    fineOffsetDeg = fineOffsetDeg,
+                    hasPermission = hasCameraPermission,
+                    onScrubHours = { scrubOffsetHours = it },
+                    onToggleCalibrate = { calibrateMode = !calibrateMode },
+                    onSelectCalTarget = { calTarget = it },
+                    onFineOffsetChange = { delta ->
+                        fineOffsetDeg = delta
+                        tracker.azimuthOffsetDeg = delta
+                    },
+                    onLockCalibrated = {
+                        val targetAz = when (calTarget) {
+                            ArCalTarget.SUN -> scene.sunNow.azDeg
+                            ArCalTarget.MOON -> scene.moonNow.azDeg
+                            ArCalTarget.POLARIS -> scene.brightStars.firstOrNull { it.name == "Polaris" }?.azDeg ?: 0f
+                            ArCalTarget.AUTO_STAR -> scene.brightStars
+                                .filter { it.altDeg > 5f }
+                                .minByOrNull {
+                                    kotlin.math.abs(ArOrientationTracker.wrap180(it.azDeg - orientation.azimuthDeg))
+                                }?.azDeg
+                        }
+                        val savedOffset = tracker.engageGyroHold(targetAz)
+                        fineOffsetDeg = savedOffset
+                        onSaveAzimuthOffset(savedOffset)
+                        GrailHaptics.confirm(view)
+                        calibrateMode = false
+                    },
+                    onReleaseGyroHold = {
+                        tracker.releaseGyroHold()
+                        GrailHaptics.tick(view)
+                    },
+                    onOpenInfo = { infoOpen = true },
+                    onRequestPermission = onRequestPermission
+                )
+            }
         }
 
         if (infoOpen) {
@@ -265,6 +291,9 @@ fun SkyArScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.56f))
+                    .displayCutoutPadding()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -277,6 +306,9 @@ fun SkyArScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.58f))
+                    .displayCutoutPadding()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -305,7 +337,8 @@ private fun SkyArTopHud(
     onOpenGuide: () -> Unit,
     onBack: () -> Unit
 ) {
-    val dateLabel = SimpleDateFormat("dd MMM • HH:mm", Locale.US).format(Date(activeTimeMs))
+    val dateFmt = remember { SimpleDateFormat("dd MMM • HH:mm", Locale.US) }
+    val dateLabel = dateFmt.format(Date(activeTimeMs))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
