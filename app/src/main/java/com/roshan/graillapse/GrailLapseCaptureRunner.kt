@@ -20,7 +20,7 @@ import com.roshan.graillapse.engine.SessionStore
 import com.roshan.graillapse.engine.SolarEphemeris
 import com.roshan.graillapse.engine.SkySnapshot
 import com.roshan.graillapse.engine.TentRemoteServer
-import com.roshan.graillapse.engine.ThermalLevel
+import com.roshan.graillapse.engine.ThermalStateLevel
 import com.roshan.graillapse.engine.ZeroDriftScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -45,7 +45,7 @@ internal suspend fun runTimelapseCaptureLoop(
     isCapturing: () -> Boolean,
     isPaused: () -> Boolean,
     getSkySnapshot: () -> SkySnapshot,
-    getThermalLevel: () -> ThermalLevel,
+    getThermalLevel: () -> ThermalStateLevel,
     getTripodBumped: () -> Boolean,
     isBubbleEnabled: () -> Boolean,
     getRuntimeState: () -> RuntimeState,

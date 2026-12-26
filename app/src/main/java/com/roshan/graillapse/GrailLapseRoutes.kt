@@ -29,7 +29,7 @@ import com.roshan.graillapse.engine.SkySnapshot
 import com.roshan.graillapse.engine.SolarEphemeris
 import com.roshan.graillapse.engine.TentRemoteServer
 import com.roshan.graillapse.engine.ThermalGuard
-import com.roshan.graillapse.engine.ThermalLevel
+import com.roshan.graillapse.engine.ThermalStateLevel
 import com.roshan.graillapse.procam.ProCamMode
 import com.roshan.graillapse.studio.ExportQueueManager
 import com.roshan.graillapse.studio.ExportQueueState
@@ -81,7 +81,7 @@ internal fun CaptureSetupRoute(
     config: SessionConfig,
     cameraController: Camera2Controller,
     horizonSensor: HorizonSensor,
-    thermalLevel: ThermalLevel,
+    thermalLevel: ThermalStateLevel,
     uiSkin: CameraUiSkin,
     meterZone: MeterZone,
     hasCameraPerm: Boolean,
