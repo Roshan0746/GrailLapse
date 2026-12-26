@@ -52,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -242,7 +243,7 @@ fun Modifier.grailNativeBackdropBlur(
             radiusPx,
             radiusPx,
             android.graphics.Shader.TileMode.CLAMP
-        ).let { androidx.compose.ui.graphics.asComposeRenderEffect(it) }
+        ).asComposeRenderEffect()
     }
 } else {
     this

@@ -144,6 +144,7 @@ import com.roshan.graillapse.ui.components.TapToPreviewCenterPill
 import com.roshan.graillapse.ui.components.TestExposureCountdown
 import com.roshan.graillapse.ui.components.bouncyClick
 import com.roshan.graillapse.ui.components.grailFrostedGlass
+import com.roshan.graillapse.ui.components.grailGlassChrome
 import com.roshan.graillapse.ui.components.grailSpecularCard
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GrailColors
