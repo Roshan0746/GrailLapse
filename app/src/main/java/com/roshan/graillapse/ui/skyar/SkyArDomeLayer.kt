@@ -1,6 +1,7 @@
 package com.roshan.graillapse.ui.skyar
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -31,7 +32,8 @@ private val DOME_ALT_RINGS = listOf(-60f, -30f, 30f, 60f)
  */
 internal fun DrawScope.drawAltAzDome(
     measurer: TextMeasurer,
-    basis: CameraBasis3D
+    basis: CameraBasis3D,
+    tracker: LabelRectTracker
 ) {
     // Meridian ribs every 22.5° (45° brighter, 22.5° subtle)
     for (step in 0 until 16) {
@@ -81,6 +83,45 @@ internal fun DrawScope.drawAltAzDome(
         dashedAbove = false
     )
 
+    // Major circular horizon badges first so they reserve their screen space
+    val majorR = 18.dp.toPx()
+    MAJOR_HORIZON.forEach { (az, lbl) ->
+        val pt = SkyArProjection.projectOffset(az, 0f, basis, marginFactor = 0.1f)
+        if (pt != null) {
+            val isNorth = lbl == "N"
+            tracker.reserve(Rect(pt.x - majorR, pt.y - majorR, pt.x + majorR, pt.y + majorR))
+            drawFrostedCircleBadge(
+                measurer = measurer,
+                primaryText = lbl,
+                secondaryText = "${az.toInt()}°",
+                center = pt,
+                radiusPx = majorR,
+                borderColor = if (isNorth) DomeNorthRed else Color.White.copy(alpha = 0.34f),
+                bgColor = if (isNorth) DomeNorthRed.copy(alpha = 0.22f) else Color(0xC20E1016),
+                textColor = if (isNorth) Color(0xFFFFB4B4) else Color.White
+            )
+        }
+    }
+
+    // Minor circular horizon badges (22.5°, 67.5°, ...) — 22dp diameter (11dp radius)
+    val minorR = 11.dp.toPx()
+    MINOR_HORIZON_AZ.forEach { az ->
+        val pt = SkyArProjection.projectOffset(az, 0f, basis, marginFactor = 0.08f)
+        if (pt != null) {
+            tracker.reserve(Rect(pt.x - minorR, pt.y - minorR, pt.x + minorR, pt.y + minorR))
+            val txt = if (az % 1f == 0f) "${az.toInt()}°" else String.format(java.util.Locale.US, "%.0f°", az)
+            drawFrostedCircleBadge(
+                measurer = measurer,
+                primaryText = txt,
+                secondaryText = null,
+                center = pt,
+                radiusPx = minorR,
+                borderColor = Color.White.copy(alpha = 0.18f),
+                bgColor = Color(0x990C0E13)
+            )
+        }
+    }
+
     // Altitude pills along cardinal meridians (N, E, S, W)
     val cardinalAz = listOf(0f, 90f, 180f, 270f)
     cardinalAz.forEach { az ->
@@ -95,7 +136,10 @@ internal fun DrawScope.drawAltAzDome(
                     textColor = Color.White.copy(alpha = 0.72f),
                     bgColor = Color(0x990C0E13),
                     borderColor = Color.White.copy(alpha = 0.14f),
-                    fontSizeSp = 7.5f
+                    fontSizeSp = 7.5f,
+                    tracker = tracker,
+                    preferUp = alt > 0f,
+                    skipIfCrowded = true
                 )
             }
         }
@@ -106,46 +150,11 @@ internal fun DrawScope.drawAltAzDome(
         drawCircle(Color.White.copy(alpha = 0.55f), 5.dp.toPx(), zp, style = Stroke(1.2.dp.toPx()))
         drawLine(Color.White.copy(alpha = 0.55f), zp + Offset(-8.dp.toPx(), 0f), zp + Offset(8.dp.toPx(), 0f), 1.dp.toPx())
         drawLine(Color.White.copy(alpha = 0.55f), zp + Offset(0f, -8.dp.toPx()), zp + Offset(0f, 8.dp.toPx()), 1.dp.toPx())
-        drawHaloText(measurer, "ZENITH +90°", zp + Offset(0f, 14.dp.toPx()), Color.White.copy(alpha = 0.85f), 8.5f)
+        drawHaloText(measurer, "ZENITH +90°", zp + Offset(0f, 14.dp.toPx()), Color.White.copy(alpha = 0.85f), 8.5f, tracker = tracker, skipIfCrowded = true)
     }
     SkyArProjection.projectOffset(0f, -90f, basis, marginFactor = 0.1f)?.let { np ->
         drawCircle(Color.White.copy(alpha = 0.32f), 5.dp.toPx(), np, style = Stroke(1.dp.toPx()))
-        drawHaloText(measurer, "NADIR -90°", np + Offset(0f, -14.dp.toPx()), Color.White.copy(alpha = 0.55f), 8f)
-    }
-
-    // Minor circular horizon badges (22.5°, 67.5°, ...) — 22dp diameter (11dp radius)
-    MINOR_HORIZON_AZ.forEach { az ->
-        val pt = SkyArProjection.projectOffset(az, 0f, basis, marginFactor = 0.08f)
-        if (pt != null) {
-            val txt = if (az % 1f == 0f) "${az.toInt()}°" else String.format(java.util.Locale.US, "%.0f°", az)
-            drawFrostedCircleBadge(
-                measurer = measurer,
-                primaryText = txt,
-                secondaryText = null,
-                center = pt,
-                radiusPx = 11.dp.toPx(),
-                borderColor = Color.White.copy(alpha = 0.18f),
-                bgColor = Color(0x990C0E13)
-            )
-        }
-    }
-
-    // Major circular horizon badges (N 0°, NE 45°, ...) — 36dp diameter (18dp radius)
-    MAJOR_HORIZON.forEach { (az, lbl) ->
-        val pt = SkyArProjection.projectOffset(az, 0f, basis, marginFactor = 0.1f)
-        if (pt != null) {
-            val isNorth = lbl == "N"
-            drawFrostedCircleBadge(
-                measurer = measurer,
-                primaryText = lbl,
-                secondaryText = "${az.toInt()}°",
-                center = pt,
-                radiusPx = 18.dp.toPx(),
-                borderColor = if (isNorth) DomeNorthRed else Color.White.copy(alpha = 0.34f),
-                bgColor = if (isNorth) DomeNorthRed.copy(alpha = 0.22f) else Color(0xC20E1016),
-                textColor = if (isNorth) Color(0xFFFFB4B4) else Color.White
-            )
-        }
+        drawHaloText(measurer, "NADIR -90°", np + Offset(0f, -14.dp.toPx()), Color.White.copy(alpha = 0.55f), 8f, tracker = tracker, preferUp = true, skipIfCrowded = true)
     }
 }
 
@@ -156,7 +165,8 @@ internal fun DrawScope.drawAltAzDome(
 internal fun DrawScope.drawEquatorialGrid(
     measurer: TextMeasurer,
     scene: SkyArScene,
-    basis: CameraBasis3D
+    basis: CameraBasis3D,
+    tracker: LabelRectTracker
 ) {
     val gridColor = DomeEqCyan.copy(alpha = 0.22f)
     val eqColor = DomeEqCyan.copy(alpha = 0.34f)
@@ -184,10 +194,10 @@ internal fun DrawScope.drawEquatorialGrid(
 
     SkyArProjection.projectOffset(scene.northCelestialPole.azDeg, scene.northCelestialPole.altDeg, basis, 0.08f)?.let { p ->
         drawCircle(DomeEqCyan.copy(alpha = 0.75f), 4.dp.toPx(), p, style = Stroke(1.2.dp.toPx()))
-        drawHaloText(measurer, "NCP", p + Offset(0f, -12.dp.toPx()), DomeEqCyan, 8.5f)
+        drawHaloText(measurer, "NCP", p + Offset(0f, -12.dp.toPx()), DomeEqCyan, 8.5f, tracker = tracker, preferUp = true, skipIfCrowded = true)
     }
     SkyArProjection.projectOffset(scene.southCelestialPole.azDeg, scene.southCelestialPole.altDeg, basis, 0.08f)?.let { p ->
         drawCircle(DomeEqCyan.copy(alpha = 0.55f), 4.dp.toPx(), p, style = Stroke(1.dp.toPx()))
-        drawHaloText(measurer, "SCP", p + Offset(0f, 12.dp.toPx()), DomeEqCyan.copy(alpha = 0.75f), 8.5f)
+        drawHaloText(measurer, "SCP", p + Offset(0f, 12.dp.toPx()), DomeEqCyan.copy(alpha = 0.75f), 8.5f, tracker = tracker, skipIfCrowded = true)
     }
 }

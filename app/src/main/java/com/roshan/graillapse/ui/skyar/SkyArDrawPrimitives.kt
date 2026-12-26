@@ -2,6 +2,7 @@ package com.roshan.graillapse.ui.skyar
 
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -25,6 +26,64 @@ enum class MoonScaleMode(val label: String, val multiplier: Float) {
     REAL("REAL 0.52°", 1.0f),
     VIEW("2.5× VIEW", 2.5f),
     GUIDE("GUIDE", 4.5f)
+}
+
+/**
+ * Lightweight per-frame screen-space Rect occupancy tracker to nudge colliding
+ * Sky AR pills and labels apart so badges never stack on top of one another.
+ */
+internal class LabelRectTracker {
+    private val occupied = ArrayList<Rect>(64)
+
+    fun reset() {
+        occupied.clear()
+    }
+
+    fun reserve(rect: Rect) {
+        occupied.add(rect)
+    }
+
+    fun place(
+        desired: Rect,
+        stepY: Float,
+        maxTries: Int = 5,
+        preferUp: Boolean = false,
+        skipIfCrowded: Boolean = false,
+        padPx: Float = 3f
+    ): Rect? {
+        val dir = if (preferUp) -1f else 1f
+        for (attempt in 0..maxTries) {
+            val dy = if (attempt == 0) {
+                0f
+            } else {
+                val mag = ((attempt + 1) / 2) * stepY
+                if (attempt % 2 == 1) dir * mag else -dir * mag
+            }
+            val candidate = desired.translate(0f, dy)
+            if (!collides(candidate, padPx)) {
+                occupied.add(candidate)
+                return candidate
+            }
+        }
+        return if (skipIfCrowded) null else {
+            occupied.add(desired)
+            desired
+        }
+    }
+
+    private fun collides(target: Rect, pad: Float): Boolean {
+        for (i in 0 until occupied.size) {
+            val r = occupied[i]
+            if (target.left - pad < r.right &&
+                target.right + pad > r.left &&
+                target.top - pad < r.bottom &&
+                target.bottom + pad > r.top
+            ) {
+                return true
+            }
+        }
+        return false
+    }
 }
 
 /**
@@ -100,7 +159,10 @@ internal fun DrawScope.drawHaloText(
     center: Offset,
     textColor: Color,
     fontSizeSp: Float = 9.5f,
-    bold: Boolean = true
+    bold: Boolean = true,
+    tracker: LabelRectTracker? = null,
+    preferUp: Boolean = false,
+    skipIfCrowded: Boolean = false
 ) {
     val fillRes = measurer.measure(
         text = text,
@@ -112,6 +174,21 @@ internal fun DrawScope.drawHaloText(
             fontFeatureSettings = "tnum"
         )
     )
+    val w = fillRes.size.width.toFloat()
+    val h = fillRes.size.height.toFloat()
+    val desired = Rect(center.x - w * 0.5f, center.y - h * 0.5f, center.x + w * 0.5f, center.y + h * 0.5f)
+    val finalRect = if (tracker != null) {
+        tracker.place(
+            desired = desired,
+            stepY = h + 4.dp.toPx(),
+            maxTries = 6,
+            preferUp = preferUp,
+            skipIfCrowded = skipIfCrowded,
+            padPx = 3.dp.toPx()
+        ) ?: return
+    } else {
+        desired
+    }
     val haloRes = measurer.measure(
         text = text,
         style = TextStyle(
@@ -123,7 +200,7 @@ internal fun DrawScope.drawHaloText(
             fontFeatureSettings = "tnum"
         )
     )
-    val tl = Offset(center.x - fillRes.size.width * 0.5f, center.y - fillRes.size.height * 0.5f)
+    val tl = Offset(finalRect.left, finalRect.top)
     drawText(haloRes, topLeft = tl)
     drawText(fillRes, topLeft = tl)
 }
@@ -135,7 +212,10 @@ internal fun DrawScope.drawFrostedPillTag(
     textColor: Color,
     bgColor: Color = Color(0xB80E1015),
     borderColor: Color = Color.White.copy(alpha = 0.20f),
-    fontSizeSp: Float = 8.5f
+    fontSizeSp: Float = 8.5f,
+    tracker: LabelRectTracker? = null,
+    preferUp: Boolean = false,
+    skipIfCrowded: Boolean = false
 ) {
     val res = measurer.measure(
         text = text,
@@ -151,7 +231,25 @@ internal fun DrawScope.drawFrostedPillTag(
     val padY = 2.5.dp.toPx()
     val boxW = res.size.width + padX * 2f
     val boxH = res.size.height + padY * 2f
-    val tl = Offset(center.x - boxW * 0.5f, center.y - boxH * 0.5f)
+    val desired = Rect(
+        center.x - boxW * 0.5f,
+        center.y - boxH * 0.5f,
+        center.x + boxW * 0.5f,
+        center.y + boxH * 0.5f
+    )
+    val finalRect = if (tracker != null) {
+        tracker.place(
+            desired = desired,
+            stepY = boxH + 4.dp.toPx(),
+            maxTries = 6,
+            preferUp = preferUp,
+            skipIfCrowded = skipIfCrowded,
+            padPx = 2.5.dp.toPx()
+        ) ?: return
+    } else {
+        desired
+    }
+    val tl = Offset(finalRect.left, finalRect.top)
     val r = CornerRadius(boxH * 0.5f)
     drawRoundRect(color = bgColor, topLeft = tl, size = Size(boxW, boxH), cornerRadius = r)
     drawRoundRect(color = borderColor, topLeft = tl, size = Size(boxW, boxH), cornerRadius = r, style = Stroke(1.dp.toPx()))
