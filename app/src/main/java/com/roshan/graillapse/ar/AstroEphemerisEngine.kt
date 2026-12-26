@@ -433,7 +433,7 @@ object AstroEphemerisEngine {
      * Multi-term ELP2000-truncated lunar position with topocentric parallax correction
      * and phase illumination (Meeus Ch. 47 & 48 — ~±1–2 arcmin precision).
      */
-    private fun moonAltAzAndPhase(timeMs: Long, latDeg: Double, lonDeg: Double): Triple<SkyCoord, Float, Float> {
+    private fun moonFullSample(timeMs: Long, latDeg: Double, lonDeg: Double): MoonSample {
         val jdUt = julianDayUt(timeMs)
         val t = julianCenturiesTt(jdUt)
 
