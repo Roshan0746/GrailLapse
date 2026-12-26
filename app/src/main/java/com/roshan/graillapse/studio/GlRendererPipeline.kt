@@ -295,6 +295,11 @@ class GlRendererPipeline(
         useAAsPrev = !useAAsPrev
     }
 
+    private var proxyReadbackBuf: ByteBuffer? = null
+    private var proxyRgbaBytes: ByteArray? = null
+    private var proxyPixels: IntArray? = null
+    @Volatile private var released: Boolean = false
+
     fun renderProxyBitmap(
         bitmap: Bitmap,
         deflickerEv: Float,
@@ -304,6 +309,7 @@ class GlRendererPipeline(
         stabOffsetY: Float = 0f,
         resetTrail: Boolean = false
     ): Bitmap {
+        check(!released && eglDisplay != EGL14.EGL_NO_DISPLAY) { "GlRendererPipeline already released" }
         if (resetTrail) hasTrailSeed = false
         renderFrame(
             bitmap = bitmap,
@@ -314,15 +320,20 @@ class GlRendererPipeline(
             stabOffsetX = stabOffsetX,
             stabOffsetY = stabOffsetY
         )
-        val buf = ByteBuffer.allocateDirect(outputWidth * outputHeight * 4).order(ByteOrder.nativeOrder())
-        buf.position(0)
+        val byteCount = outputWidth * outputHeight * 4
+        val buf = proxyReadbackBuf?.takeIf { it.capacity() == byteCount }
+            ?: ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder()).also { proxyReadbackBuf = it }
+        buf.clear()
         GLES30.glReadPixels(0, 0, outputWidth, outputHeight, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
         buf.rewind()
 
-        val rgba = ByteArray(outputWidth * outputHeight * 4)
+        val rgba = proxyRgbaBytes?.takeIf { it.size == byteCount }
+            ?: ByteArray(byteCount).also { proxyRgbaBytes = it }
         buf.get(rgba)
 
-        val outPixels = IntArray(outputWidth * outputHeight)
+        val pxCount = outputWidth * outputHeight
+        val outPixels = proxyPixels?.takeIf { it.size == pxCount }
+            ?: IntArray(pxCount).also { proxyPixels = it }
         for (y in 0 until outputHeight) {
             val srcRow = (outputHeight - 1 - y) * outputWidth
             val dstRow = y * outputWidth
@@ -335,27 +346,56 @@ class GlRendererPipeline(
             }
         }
         val out8888 = Bitmap.createBitmap(outPixels, outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
-        val out565 = out8888.copy(Bitmap.Config.RGB_565, false)
-        out8888.recycle()
-        return out565
+        return try {
+            out8888.copy(Bitmap.Config.RGB_565, false)
+        } finally {
+            out8888.recycle()
+        }
     }
 
+    /**
+     * Releases GL and EGL resources in strict google/grafika order (Apache 2.0):
+     * 1. Make context current (if still valid) to delete textures/FBOs/VBOs/programs.
+     * 2. Detach surface & context (EGL_NO_SURFACE / EGL_NO_CONTEXT).
+     * 3. Destroy EGLSurface, EGLContext, releaseThread, and terminate EGLDisplay.
+     */
     fun release() {
+        if (released) return
+        released = true
         runCatching {
             if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
-                GLES30.glDeleteTextures(4, intArrayOf(texCurrent, texTrailA, texTrailB, texLut3d), 0)
-                GLES30.glDeleteFramebuffers(2, intArrayOf(fboTrailA, fboTrailB), 0)
-                GLES30.glDeleteBuffers(1, intArrayOf(quadVbo), 0)
-                GLES30.glDeleteVertexArrays(1, intArrayOf(quadVao), 0)
-                GLES30.glDeleteProgram(blendProgram)
-                GLES30.glDeleteProgram(gradeProgram)
+                if (eglSurface != EGL14.EGL_NO_SURFACE && eglContext != EGL14.EGL_NO_CONTEXT) {
+                    EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
+                    val texList = intArrayOf(texCurrent, texTrailA, texTrailB, texLut3d).filter { it != 0 }.toIntArray()
+                    if (texList.isNotEmpty()) GLES30.glDeleteTextures(texList.size, texList, 0)
+                    val fboList = intArrayOf(fboTrailA, fboTrailB).filter { it != 0 }.toIntArray()
+                    if (fboList.isNotEmpty()) GLES30.glDeleteFramebuffers(fboList.size, fboList, 0)
+                    if (quadVbo != 0) GLES30.glDeleteBuffers(1, intArrayOf(quadVbo), 0)
+                    if (quadVao != 0) GLES30.glDeleteVertexArrays(1, intArrayOf(quadVao), 0)
+                    if (blendProgram != 0) GLES30.glDeleteProgram(blendProgram)
+                    if (gradeProgram != 0) GLES30.glDeleteProgram(gradeProgram)
+                }
 
                 EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-                EGL14.eglDestroySurface(eglDisplay, eglSurface)
-                EGL14.eglDestroyContext(eglDisplay, eglContext)
+                if (eglSurface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(eglDisplay, eglSurface)
+                if (eglContext != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(eglDisplay, eglContext)
+                EGL14.eglReleaseThread()
                 EGL14.eglTerminate(eglDisplay)
             }
         }
+        texCurrent = 0
+        texTrailA = 0
+        texTrailB = 0
+        texLut3d = 0
+        fboTrailA = 0
+        fboTrailB = 0
+        quadVbo = 0
+        quadVao = 0
+        blendProgram = 0
+        gradeProgram = 0
+        proxyReadbackBuf = null
+        proxyRgbaBytes = null
+        proxyPixels = null
         eglDisplay = EGL14.EGL_NO_DISPLAY
         eglContext = EGL14.EGL_NO_CONTEXT
         eglSurface = EGL14.EGL_NO_SURFACE

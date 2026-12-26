@@ -50,8 +50,8 @@ import com.roshan.graillapse.ui.theme.GeistMono
 import com.roshan.graillapse.ui.theme.GeistSans
 import com.roshan.graillapse.ui.theme.GrailColors
 
-private val PcChassis = Color(0xFF0E0F11)
-private val PcWell = Color(0xFF17181B)
+private val PcChassis = Color(0xFF08080A)
+private val PcWell = Color(0xFF121218)
 private val PcBorder = Color.White.copy(alpha = 0.09f)
 private val PcText = Color(0xFFF5F5F7)
 private val PcMuted = Color(0xFF838892)

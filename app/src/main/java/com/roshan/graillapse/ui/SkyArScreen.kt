@@ -58,6 +58,7 @@ import com.roshan.graillapse.ui.components.CalibrationGuideSheet
 import com.roshan.graillapse.ui.components.GrailCinemaSlider
 import com.roshan.graillapse.ui.components.GrailHaptics
 import com.roshan.graillapse.ui.components.bouncyClick
+import com.roshan.graillapse.ui.components.grailGlassChrome
 import com.roshan.graillapse.ui.components.grailSpecularCard
 import com.roshan.graillapse.ui.theme.GeistMono
 import com.roshan.graillapse.ui.theme.GeistSans
@@ -189,7 +190,7 @@ fun SkyArScreen(
                 .displayCutoutPadding()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             SkyArTopHud(
@@ -302,10 +303,8 @@ private fun SkyArTopHud(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(ArWell)
-                        .border(1.dp, ArBorder, CircleShape)
+                        .size(40.dp)
+                        .grailGlassChrome(cornerRadius = 999.dp, tintColor = Color(0xCC111318))
                         .bouncyClick(onClick = onBack),
                     contentAlignment = Alignment.Center
                 ) {
@@ -313,13 +312,15 @@ private fun SkyArTopHud(
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(ArWell)
-                        .border(1.dp, ArBorder, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 11.dp, vertical = 7.dp)
+                        .height(36.dp)
+                        .grailGlassChrome(cornerRadius = 999.dp, tintColor = Color(0xCC111318))
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = dateLabel.uppercase(Locale.US),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         style = TextStyle(
                             fontFamily = GeistMono,
                             fontSize = 10.sp,
@@ -332,23 +333,27 @@ private fun SkyArTopHud(
                 if (!isNow) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(ArAmber.copy(alpha = 0.22f))
-                            .border(1.dp, ArAmber, RoundedCornerShape(999.dp))
+                            .height(36.dp)
+                            .grailGlassChrome(
+                                cornerRadius = 999.dp,
+                                tintColor = Color(0x38FF9F0A),
+                                borderAccent = ArAmber,
+                                borderTopAlpha = 0.80f,
+                                borderBottomAlpha = 0.45f
+                            )
                             .bouncyClick(onClick = onResetNow)
-                            .padding(horizontal = 9.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(text = "NOW", fontFamily = GeistMono, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = ArAmber)
+                        Text(text = "NOW", fontFamily = GeistMono, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = ArAmber, maxLines = 1)
                     }
                 }
             }
 
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(ArWell)
-                    .border(1.dp, ArBorder, CircleShape)
+                    .size(40.dp)
+                    .grailGlassChrome(cornerRadius = 999.dp, tintColor = Color(0xCC111318))
                     .bouncyClick(onClick = onOpenGuide),
                 contentAlignment = Alignment.Center
             ) {
@@ -356,7 +361,7 @@ private fun SkyArTopHud(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ArLayerPill("SUN", showSun, ArAmber, onToggleSun)
             ArLayerPill("MOON", showMoon, Color(0xFFE5E7EB), onToggleMoon)
             ArLayerPill("MW", showMw, Color(0xFF818CF8), onToggleMw)
@@ -368,18 +373,24 @@ private fun SkyArTopHud(
 private fun ArLayerPill(label: String, active: Boolean, tint: Color, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (active) tint.copy(alpha = 0.22f) else ArWell)
-            .border(1.dp, if (active) tint else ArBorder, RoundedCornerShape(999.dp))
+            .grailGlassChrome(
+                cornerRadius = 999.dp,
+                tintColor = if (active) tint.copy(alpha = 0.24f) else Color(0xCC111318),
+                borderAccent = if (active) tint else Color.White,
+                borderTopAlpha = if (active) 0.85f else 0.18f,
+                borderBottomAlpha = if (active) 0.45f else 0.06f
+            )
             .bouncyClick(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             fontFamily = GeistMono,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Bold,
-            color = if (active) tint else ArMuted
+            color = if (active) tint else ArMuted,
+            maxLines = 1
         )
     }
 }
@@ -417,7 +428,13 @@ private fun SkyArBottomDock(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .grailSpecularCard(cornerRadius = 22.dp, surfaceColor = ArWell, topBorderAlpha = 0.20f)
+            .grailGlassChrome(
+                cornerRadius = 20.dp,
+                tintColor = Color(0xCC111318),
+                borderAccent = Color.White,
+                borderTopAlpha = 0.24f,
+                borderBottomAlpha = 0.08f
+            )
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -425,13 +442,13 @@ private fun SkyArBottomDock(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(ArAmber.copy(alpha = 0.18f))
                     .bouncyClick(onClick = onRequestPermission)
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("TAP TO ENABLE CAMERA AR BACKGROUND", fontFamily = GeistMono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ArAmber)
+                Text("TAP TO ENABLE CAMERA AR BACKGROUND", fontFamily = GeistMono, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ArAmber, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -442,14 +459,14 @@ private fun SkyArBottomDock(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(if (sel) ArAmber.copy(alpha = 0.22f) else Color(0xFF17181B))
-                            .border(1.dp, if (sel) ArAmber else ArBorder, RoundedCornerShape(8.dp))
+                            .border(1.dp, if (sel) ArAmber else ArBorder, RoundedCornerShape(12.dp))
                             .bouncyClick { onSelectCalTarget(tgt) }
                             .padding(vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(tgt.label, fontFamily = GeistMono, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = if (sel) ArAmber else ArMuted)
+                        Text(tgt.label, fontFamily = GeistMono, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = if (sel) ArAmber else ArMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

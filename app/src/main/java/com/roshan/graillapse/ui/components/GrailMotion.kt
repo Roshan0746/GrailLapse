@@ -198,6 +198,57 @@ fun Modifier.grailFrostedGlass(
     )
 
 /**
+ * Floating frosted glass chrome (zero-dependency Apache 2.0 pattern inspired by chrisbanes/haze).
+ * Designed ONLY for fixed floating bars, pills, and HUD docks — never inside scrolling LazyColumn items.
+ * Pairs with [grailNativeBackdropBlur] on the static backdrop layer behind floating chrome on API 31+.
+ */
+fun Modifier.grailGlassChrome(
+    cornerRadius: Dp = 20.dp,
+    tintColor: Color = Color(0xCC14161B),
+    borderAccent: Color = Color.White,
+    borderTopAlpha: Float = 0.22f,
+    borderBottomAlpha: Float = 0.06f
+): Modifier = this
+    .clip(RoundedCornerShape(cornerRadius))
+    .background(
+        Brush.verticalGradient(
+            colors = listOf(
+                tintColor.copy(alpha = (tintColor.alpha + 0.06f).coerceAtMost(0.94f)),
+                Color(0xD80A0B0F)
+            )
+        )
+    )
+    .border(
+        width = 1.dp,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                borderAccent.copy(alpha = borderTopAlpha),
+                borderAccent.copy(alpha = borderBottomAlpha)
+            )
+        ),
+        shape = RoundedCornerShape(cornerRadius)
+    )
+
+/**
+ * Applies native Android 12+ (API 31+) hardware RenderEffect blur to a static backdrop surface
+ * behind fixed chrome or modals, falling back cleanly to no-op on API < 31.
+ */
+fun Modifier.grailNativeBackdropBlur(
+    enabled: Boolean,
+    radiusPx: Float = 26f
+): Modifier = if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    this.graphicsLayer {
+        renderEffect = android.graphics.RenderEffect.createBlurEffect(
+            radiusPx,
+            radiusPx,
+            android.graphics.Shader.TileMode.CLAMP
+        ).let { androidx.compose.ui.graphics.asComposeRenderEffect(it) }
+    }
+} else {
+    this
+}
+
+/**
  * Center-bright, edge-faded hairline divider for clean visual separation.
  */
 @Composable

@@ -108,6 +108,7 @@ fun ExportProxyPreviewSheet(
     val glDispatcher = remember(glExecutor) { glExecutor.asCoroutineDispatcher() }
     val ringBuffer = remember { LinkedHashMap<Int, ProxyPair>(8, 0.75f, true) }
     val glRef = remember { mutableStateOf<GlRendererPipeline?>(null) }
+    val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val stabilizer = remember { WindStabilizer() }
     val evCorrections = remember(sessionId, frameFiles.size, settings.deflickerStrength, settings.deflickerKeyframes) {
         val telemetry = runCatching { SessionStore(context).readTelemetry(sessionId) }.getOrDefault(emptyList())
@@ -121,6 +122,7 @@ fun ExportProxyPreviewSheet(
 
     DisposableEffect(Unit) {
         onDispose {
+            disposed.set(true)
             val copy = ringBuffer.values.toList()
             ringBuffer.clear()
             rawFrame = null
@@ -149,9 +151,11 @@ fun ExportProxyPreviewSheet(
         settings.deflickerStrength,
         settings.stabilizeWindShake
     ) {
+        if (disposed.get()) return@LaunchedEffect
         val stale = ringBuffer.values.toList()
         ringBuffer.clear()
         withContext(glDispatcher) {
+            if (disposed.get()) return@withContext
             stale.forEach {
                 runCatching { if (!it.raw.isRecycled) it.raw.recycle() }
                 runCatching { if (!it.graded.isRecycled) it.graded.recycle() }
@@ -163,6 +167,7 @@ fun ExportProxyPreviewSheet(
 
     // Render currentIdx on single-thread GL Pbuffer pipeline
     LaunchedEffect(currentIdx, frameFiles.size, settings.lutPath, settings.exposureTrimEv, settings.contrast, settings.warmth, settings.deflickerStrength) {
+        if (disposed.get()) return@LaunchedEffect
         val file = frameFiles.getOrNull(currentIdx) ?: return@LaunchedEffect
         val cached = ringBuffer[currentIdx]
         if (cached != null && !cached.raw.isRecycled && !cached.graded.isRecycled) {
@@ -172,7 +177,12 @@ fun ExportProxyPreviewSheet(
         }
 
         val pair = withContext(glDispatcher) {
+            if (disposed.get()) return@withContext null
             val raw = FrameStreamDecoder.decodeProxyRgb565(file, maxEdge = 720) ?: return@withContext null
+            if (disposed.get()) {
+                runCatching { if (!raw.isRecycled) raw.recycle() }
+                return@withContext null
+            }
             val pw = (raw.width / 2) * 2
             val ph = (raw.height / 2) * 2
             val pipeline = glRef.value ?: GlRendererPipeline(null, pw.coerceAtLeast(16), ph.coerceAtLeast(16)).also {
@@ -183,18 +193,29 @@ fun ExportProxyPreviewSheet(
             val (stabX, stabY) = if (settings.stabilizeWindShake) stabilizer.estimateUvOffset(raw) else 0f to 0f
             val deflickerEv = evCorrections.getOrNull(currentIdx) ?: 0f
             val normProg = if (frameFiles.size > 1) currentIdx.toFloat() / (frameFiles.size - 1) else 0f
-            val graded = pipeline.renderProxyBitmap(
-                bitmap = raw,
-                deflickerEv = deflickerEv,
-                settings = settings,
-                normalizedProgress = normProg,
-                stabOffsetX = stabX,
-                stabOffsetY = stabY,
-                resetTrail = !playing
-            )
+            val graded = runCatching {
+                pipeline.renderProxyBitmap(
+                    bitmap = raw,
+                    deflickerEv = deflickerEv,
+                    settings = settings,
+                    normalizedProgress = normProg,
+                    stabOffsetX = stabX,
+                    stabOffsetY = stabY,
+                    resetTrail = !playing
+                )
+            }.getOrNull()
+            if (graded == null) {
+                runCatching { if (!raw.isRecycled) raw.recycle() }
+                return@withContext null
+            }
             ProxyPair(raw, graded)
         } ?: return@LaunchedEffect
 
+        if (disposed.get()) {
+            runCatching { if (!pair.raw.isRecycled) pair.raw.recycle() }
+            runCatching { if (!pair.graded.isRecycled) pair.graded.recycle() }
+            return@LaunchedEffect
+        }
         if (ringBuffer.size >= 6) {
             val eldestKey = ringBuffer.keys.firstOrNull()
             if (eldestKey != null) {

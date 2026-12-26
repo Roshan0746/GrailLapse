@@ -1713,10 +1713,24 @@ fun CaptureSetupScreen(
         !stealthOpen &&
         (dirtySettings || (liveLuma < 28f && config.startExposureNs >= 500_000_000L))
 
+    val ssReadout = if (isAutoExposure && liveAutoExposureNs <= 0L) "AUTO" else ExposureFormat.formatShutter(displayExpNs)
+    val isoReadout = if (isAutoExposure) "ISO $displayIso · AUTO" else "ISO $displayIso"
+    val intReadout = "${String.format(Locale.US, "%.1fs", baseIntervalSec)} · ${if (config.targetShots > 0) "${config.targetShots}F" else "∞"}"
+    val handleToggleWbLock: () -> Unit = {
+        if (isWbLocked) {
+            onUpdateConfig(config.copy(wbKelvin = 0, awbLocked = false, autoWbRamp = false))
+            onUnlockAutoWb()
+        } else {
+            if (onLockLiveWb()) {
+                onUpdateConfig(config.copy(wbKelvin = 0, awbLocked = true, autoWbRamp = false))
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0B0D))
+            .background(Color(0xFF08080A))
     ) {
         Box(
             modifier = Modifier
@@ -1724,45 +1738,53 @@ fun CaptureSetupScreen(
                 .then(if (modalBlurRadius > 0.5.dp) Modifier.blur(modalBlurRadius) else Modifier)
         ) {
         if (!isLandscape) {
-            // PORTRAIT MATTE HARDWARE CAMERA CHASSIS (Top Bar -> Inset Viewfinder -> SS/ISO/EV/WB/MF Ring -> Recessed Dial Bay -> Matte Red Stadium Shutter)
+            // PORTRAIT MATTE HARDWARE CAMERA CHASSIS (16dp edge rails, 10dp gap, floating frosted glass dock)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .displayCutoutPadding()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 topHardwareBar()
                 hardwareViewfinder(Modifier.fillMaxWidth().weight(1f))
-                middleSelectorRow()
-                if (deckMode == BottomDeckMode.INTERVAL) {
-                    intervalometerPanel(Modifier.fillMaxWidth())
-                } else {
-                    cameraPanel(Modifier.fillMaxWidth())
-                }
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    AnimatedVisibility(
-                        visible = showDockPreviewChip,
-                        enter = fadeIn(tween(150)),
-                        exit = fadeOut(tween(120))
-                    ) {
-                        TapToPreviewCenterPill(
-                            shutterLabel = if (isAutoExposure && liveAutoExposureNs <= 0L) "AUTO" else ExposureFormat.formatShutter(displayExpNs),
-                            iso = displayIso,
-                            onClick = triggerTestPreview
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .grailGlassChrome(
+                            cornerRadius = 20.dp,
+                            tintColor = Color(0xCC121318),
+                            borderAccent = Color.White,
+                            borderTopAlpha = 0.22f,
+                            borderBottomAlpha = 0.06f
                         )
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    DockNumericReadoutRow(
+                        ssText = ssReadout,
+                        isoText = isoReadout,
+                        intervalText = intReadout,
+                        isAuto = isAutoExposure
+                    )
+                    middleSelectorRow()
+                    if (deckMode == BottomDeckMode.INTERVAL) {
+                        intervalometerPanel(Modifier.fillMaxWidth())
+                    } else {
+                        cameraPanel(Modifier.fillMaxWidth())
                     }
-                    ShutterButton(
+                    DockShutterActionRow(
+                        wbLocked = isWbLocked,
+                        dirtyPreview = showDockPreviewChip,
                         ringColor = palette.shutterRing,
                         coreColor = palette.shutterCore,
-                        onClick = {
+                        onPreview = triggerTestPreview,
+                        onToggleWbLock = handleToggleWbLock,
+                        onShutter = {
                             presetsOpen = false
                             preShootConfirmOpen = true
                         }
@@ -1770,14 +1792,14 @@ fun CaptureSetupScreen(
                 }
             }
         } else {
-            // LANDSCAPE MATTE HARDWARE MONITOR CHASSIS (Left: Top Bar + Unobstructed Viewfinder | Right: Dedicated Matte Control Column)
+            // LANDSCAPE MATTE HARDWARE MONITOR CHASSIS (Left: Top Bar + Unobstructed Viewfinder | Right: Frosted Glass Control Column)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .displayCutoutPadding()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Column(
@@ -1789,10 +1811,26 @@ fun CaptureSetupScreen(
                 }
 
                 Column(
-                    modifier = Modifier.width(276.dp).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .width(276.dp)
+                        .fillMaxHeight()
+                        .grailGlassChrome(
+                            cornerRadius = 20.dp,
+                            tintColor = Color(0xCC121318),
+                            borderAccent = Color.White,
+                            borderTopAlpha = 0.22f,
+                            borderBottomAlpha = 0.06f
+                        )
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    DockNumericReadoutRow(
+                        ssText = ssReadout,
+                        isoText = isoReadout,
+                        intervalText = intReadout,
+                        isAuto = isAutoExposure
+                    )
                     middleSelectorRow()
                     Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                         if (deckMode == BottomDeckMode.INTERVAL) {
@@ -1801,21 +1839,14 @@ fun CaptureSetupScreen(
                             cameraPanel(Modifier.fillMaxWidth())
                         }
                     }
-                    AnimatedVisibility(
-                        visible = showDockPreviewChip,
-                        enter = fadeIn(tween(150)),
-                        exit = fadeOut(tween(120))
-                    ) {
-                        TapToPreviewCenterPill(
-                            shutterLabel = if (isAutoExposure && liveAutoExposureNs <= 0L) "AUTO" else ExposureFormat.formatShutter(displayExpNs),
-                            iso = displayIso,
-                            onClick = triggerTestPreview
-                        )
-                    }
-                    ShutterButton(
+                    DockShutterActionRow(
+                        wbLocked = isWbLocked,
+                        dirtyPreview = showDockPreviewChip,
                         ringColor = palette.shutterRing,
                         coreColor = palette.shutterCore,
-                        onClick = {
+                        onPreview = triggerTestPreview,
+                        onToggleWbLock = handleToggleWbLock,
+                        onShutter = {
                             presetsOpen = false
                             preShootConfirmOpen = true
                         }
@@ -2559,16 +2590,16 @@ private fun MiniRgbHistogramCard(
     Column(
         modifier = modifier
             .width(172.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xC80C0D10))
-            .border(
-                1.dp,
-                when {
+            .grailGlassChrome(
+                cornerRadius = 12.dp,
+                tintColor = Color(0xCC0C0D12),
+                borderAccent = when {
                     isOverWarn -> Color(0xFFD62218)
                     isUnderWarn -> Color(0xFF38BDF8)
-                    else -> Color.White.copy(alpha = 0.18f)
+                    else -> Color.White
                 },
-                RoundedCornerShape(14.dp)
+                borderTopAlpha = if (isOverWarn || isUnderWarn) 0.75f else 0.22f,
+                borderBottomAlpha = if (isOverWarn || isUnderWarn) 0.40f else 0.08f
             )
             .bouncyClick(pressedScale = 0.96f, onClick = onCollapse)
             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -2584,14 +2615,19 @@ private fun MiniRgbHistogramCard(
                 fontFamily = GeistMono,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White.copy(alpha = 0.80f)
+                color = Color.White.copy(alpha = 0.80f),
+                maxLines = 1
             )
             Text(
                 text = if (isOverWarn) "CLIP ${String.format(Locale.US, "%.1f%%", overPct)} ×" else "SAFE ×",
-                fontFamily = GeistMono,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isOverWarn) Color(0xFFD62218) else Color(0xFF22C55E)
+                maxLines = 1,
+                style = TextStyle(
+                    fontFamily = GeistMono,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isOverWarn) Color(0xFFD62218) else Color(0xFF22C55E),
+                    fontFeatureSettings = "tnum"
+                )
             )
         }
         Canvas(modifier = Modifier.fillMaxWidth().height(42.dp)) {
@@ -2639,6 +2675,137 @@ private fun MiniRgbHistogramCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DockNumericReadoutRow(
+    ssText: String,
+    isoText: String,
+    intervalText: String,
+    isAuto: Boolean
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(Color(0xFF0B0C10))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = ssText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontFamily = GeistMono,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                fontFeatureSettings = "tnum"
+            )
+        )
+        Text(
+            text = isoText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontFamily = GeistMono,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isAuto) Color(0xFF4ADE80) else Color(0xFFE5E7EB),
+                fontFeatureSettings = "tnum"
+            )
+        )
+        Text(
+            text = intervalText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = TextStyle(
+                fontFamily = GeistMono,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF9CA3AF),
+                fontFeatureSettings = "tnum"
+            )
+        )
+    }
+}
+
+@Composable
+private fun DockShutterActionRow(
+    wbLocked: Boolean,
+    dirtyPreview: Boolean,
+    ringColor: Color,
+    coreColor: Color,
+    onPreview: () -> Unit,
+    onToggleWbLock: () -> Unit,
+    onShutter: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(84.dp)
+                .height(38.dp)
+                .clip(CircleShape)
+                .background(if (dirtyPreview) Color(0x33D62218) else Color(0xFF17181E))
+                .border(
+                    1.dp,
+                    if (dirtyPreview) Color(0xFFD62218) else Color.White.copy(alpha = 0.14f),
+                    CircleShape
+                )
+                .bouncyClick(pressedScale = 0.94f, onClick = onPreview),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "PREVIEW",
+                fontFamily = GeistMono,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.6.sp,
+                color = if (dirtyPreview) Color(0xFFFF8A80) else Color(0xFFE5E7EB),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        ShutterButton(
+            ringColor = ringColor,
+            coreColor = coreColor,
+            onClick = onShutter
+        )
+
+        Box(
+            modifier = Modifier
+                .width(84.dp)
+                .height(38.dp)
+                .clip(CircleShape)
+                .background(if (wbLocked) Color(0x2822C55E) else Color(0xFF17181E))
+                .border(
+                    1.dp,
+                    if (wbLocked) Color(0xFF22C55E) else Color.White.copy(alpha = 0.14f),
+                    CircleShape
+                )
+                .bouncyClick(pressedScale = 0.94f, onClick = onToggleWbLock),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (wbLocked) "WB LOCK ✓" else "WB LOCK",
+                fontFamily = GeistMono,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp,
+                color = if (wbLocked) Color(0xFF4ADE80) else Color(0xFFE5E7EB),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

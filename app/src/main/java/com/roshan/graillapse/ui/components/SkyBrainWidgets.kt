@@ -72,6 +72,7 @@ fun SkyBrainHubCard(
     onClick: () -> Unit,
     isRefreshingLoc: Boolean = false,
     onRefreshLocation: (() -> Unit)? = null,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val pulseInf = rememberInfiniteTransition(label = "hubNowPulse")
@@ -86,16 +87,16 @@ fun SkyBrainHubCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(SbSky.copy(alpha = 0.12f), SbWell)
-                )
+            .grailGlassChrome(
+                cornerRadius = 20.dp,
+                tintColor = Color(0xCC121B28),
+                borderAccent = SbSky,
+                borderTopAlpha = 0.36f,
+                borderBottomAlpha = 0.10f
             )
-            .border(1.dp, SbSky.copy(alpha = 0.30f), RoundedCornerShape(22.dp))
             .bouncyClick(pressedScale = 0.97f, onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(if (compact) 12.dp else 14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
     ) {
         // Header row: Location + Elevation + EV/min + Phase pill
         Row(
@@ -110,7 +111,9 @@ fun SkyBrainHubCard(
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.5.sp,
                     letterSpacing = 0.8.sp,
-                    color = SbSky
+                    color = SbSky,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(
@@ -226,42 +229,62 @@ fun SkyBrainHubCard(
             )
         }
 
-        // 2x2 Info grid
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SbInfoTile(
-                k = "NEXT EVENT",
-                v = "${snapshot.nextEvent.name} ${SolarEphemeris.format12Short(snapshot.nextEvent.minuteOfDay)}",
-                s = "in ${snapshot.countdownShort}",
-                modifier = Modifier.weight(1f)
-            )
-            SbInfoTile(
-                k = "AFTER THAT",
-                v = "${snapshot.afterNextEvent.name} ${SolarEphemeris.format12Short(snapshot.afterNextEvent.minuteOfDay)}",
-                s = snapshot.afterNextEvent.subtitle,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        if (compact) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SbInfoTile(
+                    k = "NEXT EVENT",
+                    v = "${snapshot.nextEvent.name} ${SolarEphemeris.format12Short(snapshot.nextEvent.minuteOfDay)}",
+                    s = "in ${snapshot.countdownShort}",
+                    modifier = Modifier.weight(1f)
+                )
+                SbInfoTile(
+                    k = "MOON STATUS",
+                    v = "${snapshot.moonIllumPct.roundToInt()}% • ${snapshot.moonPhaseName}",
+                    s = "↑${SolarEphemeris.format12Short(snapshot.moonRiseMin)}  ↓${SolarEphemeris.format12Short(snapshot.moonSetMin)}",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            // 2x2 Info grid
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SbInfoTile(
+                    k = "NEXT EVENT",
+                    v = "${snapshot.nextEvent.name} ${SolarEphemeris.format12Short(snapshot.nextEvent.minuteOfDay)}",
+                    s = "in ${snapshot.countdownShort}",
+                    modifier = Modifier.weight(1f)
+                )
+                SbInfoTile(
+                    k = "AFTER THAT",
+                    v = "${snapshot.afterNextEvent.name} ${SolarEphemeris.format12Short(snapshot.afterNextEvent.minuteOfDay)}",
+                    s = snapshot.afterNextEvent.subtitle,
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SbInfoTile(
-                k = "MOON STATUS",
-                v = "${snapshot.moonIllumPct.roundToInt()}% • ${snapshot.moonPhaseName}",
-                s = "↑${SolarEphemeris.format12Short(snapshot.moonRiseMin)}  ↓${SolarEphemeris.format12Short(snapshot.moonSetMin)}",
-                modifier = Modifier.weight(1f)
-            )
-            SbInfoTile(
-                k = "SHOOT WINDOW",
-                v = snapshot.shootScoreLabel,
-                s = snapshot.shootScoreSub,
-                vColor = if (snapshot.darkSkyIdeal) SbEmerald else SbAmber,
-                modifier = Modifier.weight(1f)
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SbInfoTile(
+                    k = "MOON STATUS",
+                    v = "${snapshot.moonIllumPct.roundToInt()}% • ${snapshot.moonPhaseName}",
+                    s = "↑${SolarEphemeris.format12Short(snapshot.moonRiseMin)}  ↓${SolarEphemeris.format12Short(snapshot.moonSetMin)}",
+                    modifier = Modifier.weight(1f)
+                )
+                SbInfoTile(
+                    k = "SHOOT WINDOW",
+                    v = snapshot.shootScoreLabel,
+                    s = snapshot.shootScoreSub,
+                    vColor = if (snapshot.darkSkyIdeal) SbEmerald else SbAmber,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         // Footer row

@@ -64,8 +64,8 @@ import com.roshan.graillapse.ui.components.grailStaggeredEntrance
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import java.util.Locale
 
-private val SetChassis = Color(0xFF0A0B0D)
-private val SetWell = Color(0xE014161A)
+private val SetChassis = Color(0xFF08080A)
+private val SetWell = Color(0xFF121218)
 private val SetTrack = Color(0xFF101215)
 private val SetBorder = Color.White.copy(alpha = 0.09f)
 private val SetBorderActive = Color.White.copy(alpha = 0.24f)

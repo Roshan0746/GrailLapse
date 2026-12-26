@@ -70,6 +70,7 @@ import com.roshan.graillapse.ui.components.PhysicsProgressBar
 import com.roshan.graillapse.ui.components.PulseDot
 import com.roshan.graillapse.ui.components.bouncyClick
 import com.roshan.graillapse.ui.components.grailAmbientShimmer
+import com.roshan.graillapse.ui.components.grailGlassChrome
 import com.roshan.graillapse.ui.components.grailSpecularCard
 import com.roshan.graillapse.ui.components.grailStaggeredEntrance
 import kotlinx.coroutines.Dispatchers
@@ -80,8 +81,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val CapChassis = Color(0xFF0E0F11)
-private val CapWell = Color(0xFF17181B)
+private val CapChassis = Color(0xFF08080A)
+private val CapWell = Color(0xFF121218)
 private val CapActivePill = Color(0xFF23252B)
 private val CapBorder = Color(0x17FFFFFF)
 private val CapBorderActive = Color(0x28FFFFFF)
@@ -148,7 +149,7 @@ fun ActiveCaptureScreen(
                 .displayCutoutPadding()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = if (isLandscape) 8.dp else 14.dp),
+                .padding(horizontal = 16.dp, vertical = if (isLandscape) 8.dp else 12.dp),
             verticalArrangement = if (isLandscape) Arrangement.spacedBy(8.dp) else Arrangement.SpaceBetween
         ) {
             CaptureTopBar(
@@ -388,9 +389,7 @@ private fun CaptureTopBar(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(CapWell)
-                .border(1.dp, CapBorder, RoundedCornerShape(999.dp))
+                .grailGlassChrome(cornerRadius = 999.dp, tintColor = Color(0xCC121419))
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             val dotColor = when (state.fsmState) {
@@ -402,44 +401,51 @@ private fun CaptureTopBar(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (state.fsmState == CaptureFsmState.PRE_DELAY) "DELAY ${state.delayRemainingSec}s" else state.fsmState.displayLabel,
-                fontFamily = GeistMono,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                letterSpacing = 0.8.sp,
-                color = CapTextPrimary
+                maxLines = 1,
+                style = TextStyle(
+                    fontFamily = GeistMono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.8.sp,
+                    color = CapTextPrimary,
+                    fontFeatureSettings = "tnum"
+                )
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (showLiveView) CapSky.copy(alpha = 0.22f) else CapWell)
-                    .border(1.dp, if (showLiveView) CapSky.copy(alpha = 0.70f) else CapBorderActive, RoundedCornerShape(999.dp))
+                    .grailGlassChrome(
+                        cornerRadius = 999.dp,
+                        tintColor = if (showLiveView) CapSky.copy(alpha = 0.24f) else Color(0xCC121419),
+                        borderAccent = if (showLiveView) CapSky else Color.White,
+                        borderTopAlpha = if (showLiveView) 0.72f else 0.22f
+                    )
                     .bouncyClick(pressedScale = 0.92f, onClick = onToggleLive)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 11.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = if (showLiveView) "INFO" else "LIVE",
                     fontFamily = GeistMono,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (showLiveView) CapSky else CapTextPrimary
+                    color = if (showLiveView) CapSky else CapTextPrimary,
+                    maxLines = 1
                 )
             }
 
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (state.isCharging) CapEmerald.copy(alpha = 0.14f) else CapWell)
-                    .border(
-                        1.dp,
-                        when {
+                    .grailGlassChrome(
+                        cornerRadius = 999.dp,
+                        tintColor = if (state.isCharging) CapEmerald.copy(alpha = 0.16f) else Color(0xCC121419),
+                        borderAccent = when {
                             state.chargerDropped -> CapAmber
-                            state.isCharging -> CapEmerald.copy(alpha = chargePulse)
-                            else -> CapBorder
+                            state.isCharging -> CapEmerald
+                            else -> Color.White
                         },
-                        RoundedCornerShape(999.dp)
+                        borderTopAlpha = if (state.isCharging) chargePulse else 0.20f
                     )
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -451,6 +457,7 @@ private fun CaptureTopBar(
                 val lowResource = state.batteryPercent <= 15 || state.freeStorageMb < 500L
                 Text(
                     text = if (state.chargerDropped) "⚠ ${state.batteryPercent}%" else "BAT ${state.batteryPercent}%",
+                    maxLines = 1,
                     style = TextStyle(
                         fontFamily = GeistMono,
                         fontSize = 10.sp,
