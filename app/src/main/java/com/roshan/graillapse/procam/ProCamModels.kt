@@ -10,9 +10,15 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.LruCache
 import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.exifinterface.media.ExifInterface
 import com.roshan.graillapse.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -20,6 +26,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Immutable
 enum class ProCamMode(
     val id: String,
     val title: String,
@@ -352,3 +359,38 @@ object ProCamSaveHelper {
         return BitmapFactory.decodeFile(file.absolutePath, opts)
     }
 }
+
+/**
+ * Off-main-thread LruCache holding all 12 Pro Cam Before/After WebP bitmaps
+ * pre-decoded in RGB_565 (inScaled = false) so LazyColumn scroll hits zero decode jank.
+ */
+object ProCamDrawableCache {
+    private val cache = LruCache<Int, ImageBitmap>(14)
+
+    fun get(resId: Int): ImageBitmap? = cache.get(resId)
+
+    suspend fun loadIfNeeded(context: Context, resId: Int): ImageBitmap? {
+        cache.get(resId)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            cache.get(resId)?.let { return@withContext it }
+            val opts = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.RGB_565
+                inScaled = false
+            }
+            val bmp = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return@withContext null
+            val img = bmp.asImageBitmap()
+            cache.put(resId, img)
+            img
+        }
+    }
+
+    suspend fun preloadAll(context: Context) {
+        withContext(Dispatchers.IO) {
+            ProCamMode.entries.forEach { mode ->
+                loadIfNeeded(context, mode.beforeDrawable)
+                loadIfNeeded(context, mode.afterDrawable)
+            }
+        }
+    }
+}
+

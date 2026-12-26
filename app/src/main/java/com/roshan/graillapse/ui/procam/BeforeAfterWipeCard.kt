@@ -4,7 +4,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,8 +22,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -30,26 +33,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.roshan.graillapse.procam.ProCamDrawableCache
 import com.roshan.graillapse.ui.components.GrailHaptics
 import com.roshan.graillapse.ui.components.LocalHapticsEnabled
 import com.roshan.graillapse.ui.theme.GeistMono
 import com.roshan.graillapse.ui.theme.LocalAstroRedMode
-import kotlin.math.roundToInt
+import kotlin.math.abs
 
 /**
- * Interactive 16:9 Before/After Wipe Card driven in the draw phase at 120Hz.
- * Includes a vertical white divider, circular ↔ knob, attached BEFORE / AFTER
- * micro-pills that travel cleanly with the handle, and subtle 50% haptic detent.
+ * Interactive 16:9 Before/After Wipe Card optimized for 120Hz LazyColumn scroll:
+ * - Pre-decoded RGB_565 drawables served from ProCamDrawableCache (zero UI-thread decode).
+ * - Split fraction updates strictly in draw/graphicsLayer phase (zero card recomposition on drag).
+ * - Horizontal-dominance gesture disambiguation (abs(dx) > abs(dy)) so vertical LazyColumn flings never stutter.
  */
 @Composable
 fun BeforeAfterWipeCard(
@@ -59,10 +65,24 @@ fun BeforeAfterWipeCard(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val view = LocalView.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val astroRed = LocalAstroRedMode.current
-    var splitRatio by remember { mutableFloatStateOf(0.52f) }
+
+    var beforeBmp by remember(beforeDrawable) { mutableStateOf<ImageBitmap?>(ProCamDrawableCache.get(beforeDrawable)) }
+    var afterBmp by remember(afterDrawable) { mutableStateOf<ImageBitmap?>(ProCamDrawableCache.get(afterDrawable)) }
+
+    LaunchedEffect(beforeDrawable, afterDrawable) {
+        if (beforeBmp == null) {
+            beforeBmp = ProCamDrawableCache.loadIfNeeded(context, beforeDrawable)
+        }
+        if (afterBmp == null) {
+            afterBmp = ProCamDrawableCache.loadIfNeeded(context, afterDrawable)
+        }
+    }
+
+    val splitRatioState = remember { mutableFloatStateOf(0.52f) }
     var lastHalfSide by remember { mutableFloatStateOf(0.52f) }
 
     BoxWithConstraints(
@@ -72,42 +92,75 @@ fun BeforeAfterWipeCard(
             .clip(RoundedCornerShape(16.dp))
             .background(Color.Black)
             .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, dragAmount ->
-                    change.consume()
-                    val widthPx = size.width.coerceAtLeast(1)
-                    val next = (splitRatio + dragAmount / widthPx).coerceIn(0.06f, 0.94f)
-                    if (hapticsEnabled && ((lastHalfSide < 0.5f && next >= 0.5f) || (lastHalfSide > 0.5f && next <= 0.5f))) {
-                        GrailHaptics.tick(view)
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var lockedHorizontal = false
+                    var lastX = down.position.x
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+
+                        val dx = change.position.x - lastX
+                        val dy = change.position.y - change.previousPosition.y
+                        lastX = change.position.x
+                        totalDx += dx
+                        totalDy += dy
+
+                        if (!lockedHorizontal) {
+                            if (abs(totalDy) > touchSlop && abs(totalDy) >= abs(totalDx)) {
+                                // Vertical scroll intent — yield cleanly to LazyColumn
+                                break
+                            }
+                            if (abs(totalDx) > touchSlop && abs(totalDx) > abs(totalDy)) {
+                                lockedHorizontal = true
+                            }
+                        }
+
+                        if (lockedHorizontal) {
+                            change.consume()
+                            val widthPx = size.width.coerceAtLeast(1)
+                            val next = (splitRatioState.floatValue + dx / widthPx).coerceIn(0.06f, 0.94f)
+                            if (hapticsEnabled && ((lastHalfSide < 0.5f && next >= 0.5f) || (lastHalfSide > 0.5f && next <= 0.5f))) {
+                                GrailHaptics.tick(view)
+                            }
+                            lastHalfSide = next
+                            splitRatioState.floatValue = next
+                        }
                     }
-                    lastHalfSide = next
-                    splitRatio = next
                 }
             }
     ) {
         val density = LocalDensity.current
         val totalWidthPx = with(density) { maxWidth.toPx() }
-        val handleX = (splitRatio * totalWidthPx).roundToInt()
 
-        // Left side reveals BEFORE, right side reveals AFTER cleanly in draw phase
-        Image(
-            painter = painterResource(id = afterDrawable),
-            contentDescription = "After",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        afterBmp?.let { bmp ->
+            Image(
+                bitmap = bmp,
+                contentDescription = "After",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
-        Image(
-            painter = painterResource(id = beforeDrawable),
-            contentDescription = "Before",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .drawWithContent {
-                    clipRect(right = size.width * splitRatio) {
-                        this@drawWithContent.drawContent()
+        beforeBmp?.let { bmp ->
+            Image(
+                bitmap = bmp,
+                contentDescription = "Before",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        clipRect(right = size.width * splitRatioState.floatValue) {
+                            this@drawWithContent.drawContent()
+                        }
                     }
-                }
-        )
+            )
+        }
 
         // Top-right corner mode badge
         Box(
@@ -129,22 +182,25 @@ fun BeforeAfterWipeCard(
             )
         }
 
-        // Vertical white divider line
+        // Vertical white divider line (strictly graphicsLayer translationX, zero relayout)
         Box(
             modifier = Modifier
-                .offset { IntOffset(handleX - 1, 0) }
+                .graphicsLayer {
+                    translationX = splitRatioState.floatValue * totalWidthPx - 1.dp.toPx()
+                }
                 .width(2.dp)
                 .fillMaxHeight()
                 .background(Color.White.copy(alpha = 0.92f))
         )
 
-        // Circular ↔ handle + attached BEFORE (left) & AFTER (right) pill labels
+        // Circular ↔ handle + attached BEFORE (left) & AFTER (right) pills (graphicsLayer phase)
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .offset { IntOffset(handleX, 0) }
+                .graphicsLayer {
+                    translationX = splitRatioState.floatValue * totalWidthPx
+                }
         ) {
-            // Left attached BEFORE pill
             WipeSidePill(
                 label = "BEFORE",
                 tint = Color(0xCC0E0F11),
@@ -153,7 +209,6 @@ fun BeforeAfterWipeCard(
                     .align(Alignment.CenterStart)
                     .offset(x = (-66).dp)
             )
-            // Right attached AFTER pill
             WipeSidePill(
                 label = "AFTER",
                 tint = accentColor.copy(alpha = 0.92f),
@@ -162,7 +217,6 @@ fun BeforeAfterWipeCard(
                     .align(Alignment.CenterStart)
                     .offset(x = 20.dp)
             )
-            // Circular ↔ drag knob centered directly on divider
             Box(
                 modifier = Modifier
                     .offset(x = (-14).dp)

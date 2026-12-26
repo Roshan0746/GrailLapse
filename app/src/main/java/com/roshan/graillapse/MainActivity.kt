@@ -197,6 +197,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun enableHighRefreshRate() {
+        applyHighRefreshRateWindow(highUiRate = true)
+    }
+
+    fun applyHighRefreshRateWindow(highUiRate: Boolean) {
         runCatching {
             val activeDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                 display
@@ -214,22 +218,23 @@ class MainActivity : ComponentActivity() {
                 ?: activeDisplay.supportedModes.maxByOrNull { it.refreshRate }
                 ?: return
             val attrs = window.attributes
-            if (attrs.preferredDisplayModeId != bestMode.modeId || attrs.preferredRefreshRate != bestMode.refreshRate) {
-                attrs.preferredDisplayModeId = bestMode.modeId
-                attrs.preferredRefreshRate = bestMode.refreshRate
-                window.attributes = attrs
-            }
-            // Tell SurfaceFlinger directly to keep this window at HIGH (120Hz) on Android 15/16+
-            if (Build.VERSION.SDK_INT >= 35) {
-                runCatching {
-                    val m = android.view.View::class.java.getMethod("setRequestedFrameRate", Float::class.javaPrimitiveType)
-                    m.invoke(window.decorView, bestMode.refreshRate.coerceAtLeast(120f))
+            if (highUiRate) {
+                if (attrs.preferredDisplayModeId != bestMode.modeId || attrs.preferredRefreshRate != bestMode.refreshRate) {
+                    attrs.preferredDisplayModeId = bestMode.modeId
+                    attrs.preferredRefreshRate = bestMode.refreshRate
+                    window.attributes = attrs
                 }
-            }
-            // Smooth hardware-accelerated compositor hint on API 30+
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                runCatching {
-                    window.decorView.viewTreeObserver.let { /* keeps compositor warm */ }
+                if (Build.VERSION.SDK_INT >= 35) {
+                    runCatching {
+                        val m = android.view.View::class.java.getMethod("setRequestedFrameRate", Float::class.javaPrimitiveType)
+                        m.invoke(window.decorView, bestMode.refreshRate.coerceAtLeast(120f))
+                    }
+                }
+            } else {
+                // Keep UI compositor smooth without locking camera preview HAL to 120fps sensor stream
+                if (attrs.preferredDisplayModeId != bestMode.modeId) {
+                    attrs.preferredDisplayModeId = bestMode.modeId
+                    window.attributes = attrs
                 }
             }
         }
@@ -260,6 +265,10 @@ private fun GrailLapseRoot(
     var pendingCrashReport by remember { mutableStateOf(CrashHandler.readLastCrash(activity)) }
     LaunchedEffect(route) {
         CrashHandler.currentRoute = route::class.java.simpleName
+        val isCameraPreviewRoute = route is ScreenRoute.Setup ||
+            route is ScreenRoute.ProCamCapture ||
+            route is ScreenRoute.ActiveCapture
+        (activity as? MainActivity)?.applyHighRefreshRateWindow(highUiRate = !isCameraPreviewRoute)
     }
 
     val lenses = remember { CapabilityProbe.probeBackLenses(activity) }
@@ -370,6 +379,9 @@ private fun GrailLapseRoot(
     val liveLuma by cameraController.liveLuma.collectAsState()
     val liveHistogram by cameraController.liveHistogram.collectAsState()
     val actualFocusDiopters by cameraController.actualFocusDiopters.collectAsState()
+    val liveAutoExposureNs by cameraController.liveExposureNs.collectAsState()
+    val liveAutoIso by cameraController.liveIso.collectAsState()
+    val isAutoExposure by cameraController.isAutoExposureFlow.collectAsState()
     val rollDegrees by horizonSensor.rollDegrees.collectAsState()
     val tripodBumped by horizonSensor.tripodBumped.collectAsState()
     val thermalLevel by thermalGuard.thermalLevel.collectAsState()
@@ -1096,6 +1108,23 @@ private fun GrailLapseRoot(
                     liveLuma = liveLuma,
                     liveHistogram = liveHistogram,
                     actualFocusDiopters = actualFocusDiopters,
+                    liveAutoExposureNs = liveAutoExposureNs,
+                    liveAutoIso = liveAutoIso,
+                    isAutoExposure = isAutoExposure,
+                    onHandoffAutoToManual = {
+                        val astroCap = if (selectedPreset.id == LapsePresetId.ASTRO) 15_000_000_000L else null
+                        val handed = cameraController.handoffAutoToManual(astroMaxCapNs = astroCap)
+                        if (handed != null) {
+                            val (exp, iso) = handed
+                            config = config.copy(startExposureNs = exp, baseIso = iso)
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                    onResetAutoExposure = {
+                        cameraController.setAutoExposure(true)
+                    },
                     rollDegrees = rollDegrees,
                     tripodBumped = tripodBumped,
                     thermalLevel = thermalLevel,
@@ -1139,7 +1168,8 @@ private fun GrailLapseRoot(
                         cameraController.setMeterZone(zone)
                     },
                     onUpdateConfig = { updated ->
-                        if (updated.startExposureNs != config.startExposureNs || updated.baseIso != config.baseIso) {
+                        val exposureTouched = updated.startExposureNs != config.startExposureNs || updated.baseIso != config.baseIso
+                        if (exposureTouched && cameraController.isAutoExposure()) {
                             cameraController.setAutoExposure(false)
                         }
                         config = updated
@@ -1160,6 +1190,12 @@ private fun GrailLapseRoot(
                         route = ScreenRoute.Library
                     },
                     onCaptureTestPreview = {
+                        val astroCap = if (selectedPreset.id == LapsePresetId.ASTRO) 15_000_000_000L else null
+                        if (cameraController.isAutoExposure()) {
+                            cameraController.handoffAutoToManual(astroMaxCapNs = astroCap)?.let { (exp, iso) ->
+                                config = config.copy(startExposureNs = exp, baseIso = iso)
+                            }
+                        }
                         runCatching {
                             cameraController.captureSingleFrame(
                                 exposureNs = config.startExposureNs,
@@ -1178,7 +1214,14 @@ private fun GrailLapseRoot(
                     astroRedMode = astroRedMode,
                     onToggleAstroRedMode = toggleAstroRedMode,
                     onStartCapture = {
-                        cameraController.setAutoExposure(false)
+                        val astroCap = if (selectedPreset.id == LapsePresetId.ASTRO) 15_000_000_000L else null
+                        if (cameraController.isAutoExposure()) {
+                            cameraController.handoffAutoToManual(astroMaxCapNs = astroCap)?.let { (exp, iso) ->
+                                config = config.copy(startExposureNs = exp, baseIso = iso)
+                            } ?: cameraController.setAutoExposure(false)
+                        } else {
+                            cameraController.setAutoExposure(false)
+                        }
                         cameraController.setAutoFocus(false) // Auto-lock focus on REC start to prevent night AF hunting
                         val fresh = config.copy(
                             awbLocked = if (config.wbKelvin == 0) true else config.awbLocked,

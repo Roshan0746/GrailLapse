@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,16 +35,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.roshan.graillapse.procam.ProCamDrawableCache
 import com.roshan.graillapse.procam.ProCamMode
 import com.roshan.graillapse.ui.components.GrailHaptics
 import com.roshan.graillapse.ui.components.bouncyClick
-import com.roshan.graillapse.ui.components.grailSpecularCard
-import com.roshan.graillapse.ui.components.grailStaggeredEntrance
 import com.roshan.graillapse.ui.theme.CameraUiSkin
 import com.roshan.graillapse.ui.theme.GeistMono
 import com.roshan.graillapse.ui.theme.GeistSans
@@ -58,8 +59,8 @@ private val PcEmerald = Color(0xFF22C55E)
 private val PcVermilion = Color(0xFFD62218)
 
 /**
- * Layer 1 Pro Cam Hub: 1-by-1 full-width vertical feed with interactive
- * Before/After wipe comparisons, Text Guide modal, and hardware skin awareness.
+ * Layer 1 Pro Cam Hub: 1-by-1 full-width vertical feed optimized for 120Hz scroll
+ * with pre-decoded WebP cache, key + contentType, and crisp 1dp borders.
  */
 @Composable
 fun ProCamHubScreen(
@@ -69,9 +70,14 @@ fun ProCamHubScreen(
     onOpenMode: (ProCamMode) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val palette = GrailColors.paletteFor(uiSkin)
     val accentColor = palette.accent
     var activeGuideMode by remember { mutableStateOf<ProCamMode?>(null) }
+
+    LaunchedEffect(Unit) {
+        ProCamDrawableCache.preloadAll(context)
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -97,9 +103,12 @@ fun ProCamHubScreen(
                 contentPadding = PaddingValues(bottom = 22.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                itemsIndexed(ProCamMode.entries, key = { _, m -> m.id }) { idx, mode ->
+                items(
+                    items = ProCamMode.entries,
+                    key = { it.id },
+                    contentType = { "procam_card" }
+                ) { mode ->
                     ProCamModeFeedCard(
-                        index = idx,
                         mode = mode,
                         accentColor = accentColor,
                         accentTextColor = palette.accentText,
@@ -208,7 +217,6 @@ private fun ProCamHubHeader(
 
 @Composable
 private fun ProCamModeFeedCard(
-    index: Int,
     mode: ProCamMode,
     accentColor: Color,
     accentTextColor: Color,
@@ -220,8 +228,9 @@ private fun ProCamModeFeedCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .grailStaggeredEntrance(index = index, delayStepMs = 35L)
-            .grailSpecularCard(cornerRadius = 22.dp, surfaceColor = PcWell, topBorderAlpha = 0.16f)
+            .clip(RoundedCornerShape(22.dp))
+            .background(PcWell)
+            .border(1.dp, PcBorder, RoundedCornerShape(22.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {

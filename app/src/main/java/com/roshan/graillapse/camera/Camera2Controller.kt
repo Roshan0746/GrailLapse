@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 data class CaptureFrameResult(
@@ -114,6 +116,7 @@ class Camera2Controller(private val context: Context) {
         val handler = bgHandler ?: return
         afAutoMode = true
         aeAutoMode = true // Adjust exposure live to the tapped spot like native camera
+        _isAutoExposure.value = true
 
         handler.post {
             runCatching {
@@ -138,7 +141,19 @@ class Camera2Controller(private val context: Context) {
                     set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                     set(CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER, CaptureRequest.CONTROL_AE_PRECAPTURE_TRIGGER_IDLE)
                 }
-                session.setRepeatingRequest(repReq.build(), null, handler)
+                session.setRepeatingRequest(
+                    repReq.build(),
+                    object : CameraCaptureSession.CaptureCallback() {
+                        override fun onCaptureCompleted(
+                            session: CameraCaptureSession,
+                            request: CaptureRequest,
+                            result: TotalCaptureResult
+                        ) {
+                            recordLiveAeReading(result)
+                        }
+                    },
+                    handler
+                )
 
                 // One-shot AF trigger for instant crisp lock on tapped subject
                 val afTriggerReq = device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
@@ -157,10 +172,60 @@ class Camera2Controller(private val context: Context) {
         }
     }
 
-    private val _liveExposureNs = MutableStateFlow(10_000_000L)
-    val liveExposureNs: StateFlow<Long> = _liveExposureNs
-    private val _liveIso = MutableStateFlow(100)
-    val liveIso: StateFlow<Int> = _liveIso
+    private val _liveExposureNs = MutableStateFlow(0L)
+    val liveExposureNs: StateFlow<Long> = _liveExposureNs.asStateFlow()
+    private val _liveIso = MutableStateFlow(0)
+    val liveIso: StateFlow<Int> = _liveIso.asStateFlow()
+    private val _isAutoExposure = MutableStateFlow(true)
+    val isAutoExposureFlow: StateFlow<Boolean> = _isAutoExposure.asStateFlow()
+
+    private val latestAeExpNs = AtomicLong(0L)
+    private val latestAeIso = AtomicInteger(0)
+    private val lastAeUiEmitMs = AtomicLong(0L)
+
+    private fun recordLiveAeReading(result: TotalCaptureResult) {
+        val exp = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 0L
+        val iso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: 0
+        if (exp > 0L) latestAeExpNs.set(exp)
+        if (iso > 0) latestAeIso.set(iso)
+        if (exp <= 0L && iso <= 0) return
+
+        val now = android.os.SystemClock.elapsedRealtime()
+        val prev = lastAeUiEmitMs.get()
+        if (now - prev >= 110L && lastAeUiEmitMs.compareAndSet(prev, now)) {
+            if (exp > 0L) _liveExposureNs.value = exp
+            if (iso > 0) _liveIso.value = iso
+        }
+    }
+
+    fun readLatestLiveAe(): Pair<Long, Int>? {
+        val exp = latestAeExpNs.get()
+        val iso = latestAeIso.get()
+        return if (exp > 0L && iso > 0) exp to iso else null
+    }
+
+    /**
+     * Bumpless Auto -> Manual handoff:
+     * Seeds BOTH currentExposureNs and currentIso directly from latest valid AE TotalCaptureResult,
+     * strictly clamped to sensor limits (and optional ASTRO max cap), before switching to CONTROL_AE_MODE_OFF.
+     * Returns null if cold start has not yet produced a valid AE reading (keeps AE active).
+     */
+    fun handoffAutoToManual(astroMaxCapNs: Long? = null): Pair<Long, Int>? {
+        val lens = activeLens ?: return null
+        val (rawExp, rawIso) = readLatestLiveAe() ?: return null
+        val maxExp = minOf(lens.maxExposureNs, astroMaxCapNs ?: Long.MAX_VALUE).coerceAtLeast(lens.minExposureNs)
+        val clampedExp = rawExp.coerceIn(lens.minExposureNs, maxExp)
+        val clampedIso = rawIso.coerceIn(lens.minIso, lens.maxIso)
+
+        currentExposureNs = clampedExp
+        currentIso = clampedIso
+        aeAutoMode = false
+        _isAutoExposure.value = false
+        _liveExposureNs.value = clampedExp
+        _liveIso.value = clampedIso
+        updatePreviewRequest()
+        return clampedExp to clampedIso
+    }
 
     fun setWhiteBalanceKelvin(kelvin: Int) {
         wbKelvin = if (kelvin in 2800..8000) kelvin else 0
@@ -192,6 +257,7 @@ class Camera2Controller(private val context: Context) {
 
     fun setAutoExposure(enabled: Boolean) {
         aeAutoMode = enabled
+        _isAutoExposure.value = enabled
         updatePreviewRequest()
     }
 
@@ -254,6 +320,11 @@ class Camera2Controller(private val context: Context) {
 
         activeLens = lens
         surfaceTexture = texture
+        latestAeExpNs.set(0L)
+        latestAeIso.set(0)
+        lastAeUiEmitMs.set(0L)
+        _liveExposureNs.value = 0L
+        _liveIso.value = 0
         currentExposureNs = exposureNs.coerceIn(lens.minExposureNs, lens.maxExposureNs)
         currentIso = iso.coerceIn(lens.minIso, lens.maxIso)
         currentFocusDist = focusDiopters.coerceIn(0f, lens.minFocusDistanceDiopters)
@@ -409,6 +480,7 @@ class Camera2Controller(private val context: Context) {
     ) {
         val lens = activeLens ?: return
         aeAutoMode = false
+        _isAutoExposure.value = false
         afAutoMode = false
         awbLocked = lockAwb
         if (wbKelvinOverride != null) {
@@ -425,6 +497,7 @@ class Camera2Controller(private val context: Context) {
 
     fun resumeAutoPreview() {
         aeAutoMode = true
+        _isAutoExposure.value = true
         afAutoMode = true
         awbLocked = false
         wbKelvin = 0
@@ -483,12 +556,7 @@ class Camera2Controller(private val context: Context) {
                             result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { hwDist ->
                                 _actualFocusDiopters.value = hwDist
                             }
-                            result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { exp ->
-                                if (exp > 0L) _liveExposureNs.value = exp
-                            }
-                            result.get(CaptureResult.SENSOR_SENSITIVITY)?.let { isoVal ->
-                                if (isoVal > 0) _liveIso.value = isoVal
-                            }
+                            recordLiveAeReading(result)
                         }
                     },
                     handler
@@ -621,14 +689,21 @@ class Camera2Controller(private val context: Context) {
         if (lens.supportsManualSensor && (!aeAutoMode || isStillCapture)) {
             builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-            val expToUse = if (!isStillCapture && currentExposureNs > 250_000_000L) {
-                250_000_000L
+            val clampedExp = currentExposureNs.coerceIn(lens.minExposureNs, lens.maxExposureNs)
+            val clampedIso = currentIso.coerceIn(lens.minIso, lens.maxIso)
+            val expToUse = if (!isStillCapture && clampedExp > 250_000_000L) {
+                250_000_000L.coerceIn(lens.minExposureNs, lens.maxExposureNs)
             } else {
-                currentExposureNs
+                clampedExp
+            }
+            val frameDuration = if (!isStillCapture) {
+                maxOf(expToUse + 2_000_000L, 33_333_333L)
+            } else {
+                maxOf(expToUse + 5_000_000L, 33_333_333L)
             }
             builder.set(CaptureRequest.SENSOR_EXPOSURE_TIME, expToUse)
-            builder.set(CaptureRequest.SENSOR_SENSITIVITY, currentIso)
-            builder.set(CaptureRequest.SENSOR_FRAME_DURATION, maxOf(expToUse, 16_666_666L))
+            builder.set(CaptureRequest.SENSOR_SENSITIVITY, clampedIso)
+            builder.set(CaptureRequest.SENSOR_FRAME_DURATION, frameDuration)
         } else {
             builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO)
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON)

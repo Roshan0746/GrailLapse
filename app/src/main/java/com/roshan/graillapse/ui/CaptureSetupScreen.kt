@@ -188,6 +188,11 @@ fun CaptureSetupScreen(
     liveLuma: Float,
     liveHistogram: IntArray,
     actualFocusDiopters: Float = 0f,
+    liveAutoExposureNs: Long = 0L,
+    liveAutoIso: Int = 0,
+    isAutoExposure: Boolean = true,
+    onHandoffAutoToManual: () -> Boolean = { true },
+    onResetAutoExposure: () -> Unit = {},
     rollDegrees: Float,
     tripodBumped: Boolean,
     thermalLevel: ThermalStateLevel,
@@ -470,14 +475,20 @@ fun CaptureSetupScreen(
         ISO_LADDER.filter { it in minIso..maxIso }.ifEmpty { listOf(minIso, maxIso).distinct() }
     }
 
-    val curShutterIdx = remember(config.startExposureNs, shutterStops) {
-        shutterStops.indices.minByOrNull { abs(shutterStops[it] - config.startExposureNs) } ?: 0
+    val displayExpNs = if (isAutoExposure && liveAutoExposureNs > 0L) liveAutoExposureNs else config.startExposureNs
+    val displayIso = if (isAutoExposure && liveAutoIso > 0) liveAutoIso else config.baseIso
+    val displayConfig = remember(config, displayExpNs, displayIso) {
+        config.copy(startExposureNs = displayExpNs, baseIso = displayIso)
+    }
+
+    val curShutterIdx = remember(displayExpNs, shutterStops) {
+        shutterStops.indices.minByOrNull { abs(shutterStops[it] - displayExpNs) } ?: 0
     }
     val curMaxShutterIdx = remember(config.maxExposureNs, shutterStops) {
         shutterStops.indices.minByOrNull { abs(shutterStops[it] - config.maxExposureNs) } ?: shutterStops.lastIndex
     }
-    val curIsoIdx = remember(config.baseIso, isoStops) {
-        isoStops.indices.minByOrNull { abs(isoStops[it] - config.baseIso) } ?: 0
+    val curIsoIdx = remember(displayIso, isoStops) {
+        isoStops.indices.minByOrNull { abs(isoStops[it] - displayIso) } ?: 0
     }
     val curMaxIsoIdx = remember(config.maxIso, isoStops) {
         isoStops.indices.minByOrNull { abs(isoStops[it] - config.maxIso) } ?: isoStops.lastIndex
@@ -753,8 +764,20 @@ fun CaptureSetupScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(if (isLandscape) 4.dp else 10.dp)) {
             when (camTab) {
                 CameraParamTab.SHUTTER -> {
+                    AeStatusResetBar(
+                        isAutoExposure = isAutoExposure,
+                        expLabel = if (isAutoExposure && liveAutoExposureNs <= 0L) "…" else ExposureFormat.formatShutter(displayExpNs),
+                        isoLabel = if (isAutoExposure && liveAutoIso <= 0) "…" else "ISO $displayIso",
+                        accent = accent,
+                        onResetAuto = onResetAutoExposure
+                    )
+                    val ssText = if (isAutoExposure) {
+                        if (liveAutoExposureNs > 0L) "AUTO • ${ExposureFormat.formatShutter(displayExpNs)}" else "AUTO • METERING…"
+                    } else {
+                        "${ExposureFormat.formatShutter(config.startExposureNs)}${if (isTrailing) "  ⚠>${ruleMaxSec}s" else ""}"
+                    }
                     SmoothTickRuler(
-                        valueText = "${ExposureFormat.formatShutter(config.startExposureNs)}${if (isTrailing) "  ⚠>${ruleMaxSec}s" else ""}",
+                        valueText = ssText,
                         value = curShutterIdx.toFloat(),
                         minValue = 0f,
                         maxValue = shutterStops.lastIndex.toFloat().coerceAtLeast(1f),
@@ -765,6 +788,7 @@ fun CaptureSetupScreen(
                         hapticStep = 1f,
                         throttleMs = 36L,
                         onValueChange = { v ->
+                            if (isAutoExposure && !onHandoffAutoToManual()) return@SmoothTickRuler
                             val idx = v.roundToInt().coerceIn(0, shutterStops.lastIndex)
                             if (shutterStops[idx] != config.startExposureNs) {
                                 dirtySettings = true
@@ -772,11 +796,23 @@ fun CaptureSetupScreen(
                             }
                         }
                     )
-                    ShutterCoordinatedHint(config = config, liveLuma = liveLuma, lens = selectedLens)
+                    ShutterCoordinatedHint(config = displayConfig, liveLuma = liveLuma, lens = selectedLens)
                 }
                 CameraParamTab.ISO -> {
+                    AeStatusResetBar(
+                        isAutoExposure = isAutoExposure,
+                        expLabel = if (isAutoExposure && liveAutoExposureNs <= 0L) "…" else ExposureFormat.formatShutter(displayExpNs),
+                        isoLabel = if (isAutoExposure && liveAutoIso <= 0) "…" else "ISO $displayIso",
+                        accent = accent,
+                        onResetAuto = onResetAutoExposure
+                    )
+                    val isoText = if (isAutoExposure) {
+                        if (liveAutoIso > 0) "AUTO • ISO $displayIso" else "AUTO • METERING…"
+                    } else {
+                        "ISO ${config.baseIso}"
+                    }
                     SmoothTickRuler(
-                        valueText = "ISO ${config.baseIso}",
+                        valueText = isoText,
                         value = curIsoIdx.toFloat(),
                         minValue = 0f,
                         maxValue = isoStops.lastIndex.toFloat().coerceAtLeast(1f),
@@ -787,6 +823,7 @@ fun CaptureSetupScreen(
                         hapticStep = 1f,
                         throttleMs = 36L,
                         onValueChange = { v ->
+                            if (isAutoExposure && !onHandoffAutoToManual()) return@SmoothTickRuler
                             val idx = v.roundToInt().coerceIn(0, isoStops.lastIndex)
                             if (isoStops[idx] != config.baseIso) {
                                 dirtySettings = true
@@ -794,7 +831,7 @@ fun CaptureSetupScreen(
                             }
                         }
                     )
-                    IsoCoordinatedHint(config = config, liveLuma = liveLuma, lens = selectedLens)
+                    IsoCoordinatedHint(config = displayConfig, liveLuma = liveLuma, lens = selectedLens)
                 }
                 CameraParamTab.EV -> {
                     val autoMaxSec = ((config.intervalMs - 800L).coerceAtLeast(500L)) / 1000f
@@ -1298,8 +1335,8 @@ fun CaptureSetupScreen(
                 exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.94f)
             ) {
                 TapToPreviewCenterPill(
-                    shutterLabel = ExposureFormat.formatShutter(config.startExposureNs),
-                    iso = config.baseIso,
+                    shutterLabel = if (isAutoExposure && liveAutoExposureNs <= 0L) "AUTO" else ExposureFormat.formatShutter(displayExpNs),
+                    iso = displayIso,
                     onClick = triggerTestPreview
                 )
             }
@@ -1636,6 +1673,11 @@ fun CaptureSetupScreen(
                         animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
                         label = "hwRingBg"
                     )
+                    val chipText = when (tab) {
+                        CameraParamTab.SHUTTER -> if (isAutoExposure && liveAutoExposureNs <= 0L) "SS" else ExposureFormat.formatShutter(displayExpNs)
+                        CameraParamTab.ISO -> if (isAutoExposure && liveAutoIso <= 0) "ISO" else if (isLandscape) "$displayIso" else "ISO $displayIso"
+                        else -> tab.shortLabel
+                    }
                     Box(
                         modifier = Modifier
                             .height(26.dp)
@@ -1649,17 +1691,20 @@ fun CaptureSetupScreen(
                             .bouncyClick(pressedScale = 0.90f) {
                                 presetsOpen = false
                                 deckMode = BottomDeckMode.NONE
+                                if ((tab == CameraParamTab.SHUTTER || tab == CameraParamTab.ISO) && isAutoExposure) {
+                                    onHandoffAutoToManual()
+                                }
                                 activeCamTab = tab
                             }
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = tab.shortLabel,
+                            text = chipText,
                             fontFamily = GeistMono,
-                            fontSize = 9.5.sp,
+                            fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isSel) Color.White else Color(0xFF838892),
+                            color = if (isSel) Color.White else if (isAutoExposure && (tab == CameraParamTab.SHUTTER || tab == CameraParamTab.ISO)) Color(0xFF4ADE80) else Color(0xFF838892),
                             maxLines = 1
                         )
                     }
@@ -2444,3 +2489,53 @@ private fun applyTextureAspectTransform(
     }
     tv.setTransform(matrix)
 }
+
+@Composable
+private fun AeStatusResetBar(
+    isAutoExposure: Boolean,
+    expLabel: String,
+    isoLabel: String,
+    accent: Color,
+    onResetAuto: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF101215))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (isAutoExposure) "AE LIVE • $expLabel • $isoLabel" else "MANUAL • $expLabel • $isoLabel",
+            fontFamily = GeistMono,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isAutoExposure) Color(0xFF4ADE80) else Color(0xFFD1D5DB),
+            maxLines = 1
+        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (isAutoExposure) Color(0x2E22C55E) else accent.copy(alpha = 0.16f))
+                .border(
+                    1.dp,
+                    if (isAutoExposure) Color(0x8822C55E) else accent.copy(alpha = 0.5f),
+                    RoundedCornerShape(999.dp)
+                )
+                .bouncyClick(pressedScale = 0.92f, onClick = onResetAuto)
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = if (isAutoExposure) "AUTO ON" else "RESET AUTO",
+                fontFamily = GeistMono,
+                fontSize = 8.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (isAutoExposure) Color(0xFF4ADE80) else accent
+            )
+        }
+    }
+}
+
