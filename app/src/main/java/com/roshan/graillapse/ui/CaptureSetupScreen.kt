@@ -593,7 +593,11 @@ fun CaptureSetupScreen(
                         }
                         if (deg != 0f) {
                             val mtx = Matrix().apply { postRotate(deg) }
-                            Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, mtx, true)
+                            val rotated = Bitmap.createBitmap(rawBmp, 0, 0, rawBmp.width, rawBmp.height, mtx, true)
+                            if (rotated !== rawBmp) {
+                                rawBmp.recycle()
+                            }
+                            rotated
                         } else rawBmp
                     }.getOrNull()
                 }

@@ -106,6 +106,7 @@ fun ExportProxyPreviewSheet(
     // Single-thread EGL context + tiny <=6-frame ring buffer (< 12 MB RAM)
     val glExecutor = remember { Executors.newSingleThreadExecutor() }
     val glDispatcher = remember(glExecutor) { glExecutor.asCoroutineDispatcher() }
+    val ringLock = remember { Any() }
     val ringBuffer = remember { LinkedHashMap<Int, ProxyPair>(8, 0.75f, true) }
     val glRef = remember { mutableStateOf<GlRendererPipeline?>(null) }
     val disposed = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
@@ -123,18 +124,22 @@ fun ExportProxyPreviewSheet(
     DisposableEffect(Unit) {
         onDispose {
             disposed.set(true)
-            val copy = ringBuffer.values.toList()
-            ringBuffer.clear()
+            synchronized(ringLock) {
+                ringBuffer.clear()
+            }
             rawFrame = null
             gradedFrame = null
-            glExecutor.execute {
-                runCatching { glRef.value?.release() }
-                glRef.value = null
-                copy.forEach {
-                    runCatching { if (!it.raw.isRecycled) it.raw.recycle() }
-                    runCatching { if (!it.graded.isRecycled) it.graded.recycle() }
+            runCatching {
+                glExecutor.execute {
+                    try {
+                        runCatching { glRef.value?.release() }
+                        glRef.value = null
+                    } finally {
+                        runCatching { glDispatcher.close() }
+                    }
                 }
-                glExecutor.shutdown()
+            }.onFailure {
+                runCatching { glDispatcher.close() }
             }
         }
     }
@@ -152,14 +157,11 @@ fun ExportProxyPreviewSheet(
         settings.stabilizeWindShake
     ) {
         if (disposed.get()) return@LaunchedEffect
-        val stale = ringBuffer.values.toList()
-        ringBuffer.clear()
+        synchronized(ringLock) {
+            ringBuffer.clear()
+        }
         withContext(glDispatcher) {
             if (disposed.get()) return@withContext
-            stale.forEach {
-                runCatching { if (!it.raw.isRecycled) it.raw.recycle() }
-                runCatching { if (!it.graded.isRecycled) it.graded.recycle() }
-            }
             val lutData = settings.lutPath?.let { runCatching { CubeLutParser.parseFile(it) }.getOrNull() }
             glRef.value?.loadLut(lutData)
         }
@@ -169,10 +171,12 @@ fun ExportProxyPreviewSheet(
     LaunchedEffect(currentIdx, frameFiles.size, settings.lutPath, settings.exposureTrimEv, settings.contrast, settings.warmth, settings.deflickerStrength) {
         if (disposed.get()) return@LaunchedEffect
         val file = frameFiles.getOrNull(currentIdx) ?: return@LaunchedEffect
-        val cached = ringBuffer[currentIdx]
+        val cached = synchronized(ringLock) { ringBuffer[currentIdx] }
         if (cached != null && !cached.raw.isRecycled && !cached.graded.isRecycled) {
-            rawFrame = cached.raw.asImageBitmap()
-            gradedFrame = cached.graded.asImageBitmap()
+            if (!disposed.get()) {
+                rawFrame = cached.raw.asImageBitmap()
+                gradedFrame = cached.graded.asImageBitmap()
+            }
             return@LaunchedEffect
         }
 
@@ -208,6 +212,11 @@ fun ExportProxyPreviewSheet(
                 runCatching { if (!raw.isRecycled) raw.recycle() }
                 return@withContext null
             }
+            if (disposed.get()) {
+                runCatching { if (!raw.isRecycled) raw.recycle() }
+                runCatching { if (!graded.isRecycled) graded.recycle() }
+                return@withContext null
+            }
             ProxyPair(raw, graded)
         } ?: return@LaunchedEffect
 
@@ -216,18 +225,18 @@ fun ExportProxyPreviewSheet(
             runCatching { if (!pair.graded.isRecycled) pair.graded.recycle() }
             return@LaunchedEffect
         }
-        if (ringBuffer.size >= 6) {
-            val eldestKey = ringBuffer.keys.firstOrNull()
-            if (eldestKey != null) {
-                ringBuffer.remove(eldestKey)?.let { old ->
-                    runCatching { if (!old.raw.isRecycled) old.raw.recycle() }
-                    runCatching { if (!old.graded.isRecycled) old.graded.recycle() }
-                }
+        synchronized(ringLock) {
+            if (disposed.get()) return@synchronized
+            while (ringBuffer.size >= 6) {
+                val eldestKey = ringBuffer.keys.firstOrNull() ?: break
+                ringBuffer.remove(eldestKey)
             }
+            ringBuffer[currentIdx] = pair
         }
-        ringBuffer[currentIdx] = pair
-        rawFrame = pair.raw.asImageBitmap()
-        gradedFrame = pair.graded.asImageBitmap()
+        if (!disposed.get()) {
+            rawFrame = pair.raw.asImageBitmap()
+            gradedFrame = pair.graded.asImageBitmap()
+        }
     }
 
     // Strict 15 FPS (66.7ms) / 20 FPS (50ms) playback loop

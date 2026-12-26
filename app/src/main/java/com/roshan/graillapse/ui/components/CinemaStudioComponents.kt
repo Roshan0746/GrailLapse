@@ -386,7 +386,7 @@ fun CubeLutSelectorCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (active) lutName!! else "3D .CUBE LUT",
+                        text = if (active && !lutName.isNullOrBlank()) lutName else "3D .CUBE LUT",
                         fontFamily = GeistMono,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,

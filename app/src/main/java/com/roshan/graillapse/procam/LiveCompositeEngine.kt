@@ -110,9 +110,9 @@ object LiveCompositeEngine {
                     }
                     frameCount = 1
                 } else if (bmp.width == width && bmp.height == height) {
-                    val cur = framePixels!!
-                    val acc = accPixels
-                    val base = baseLuma!!
+                    val cur = framePixels ?: continue
+                    val acc = accPixels ?: continue
+                    val base = baseLuma ?: continue
                     bmp.getPixels(cur, 0, width, 0, 0, width, height)
                     for (i in cur.indices) {
                         val nc = cur[i]

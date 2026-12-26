@@ -1,11 +1,13 @@
 package com.roshan.graillapse.engine
 
+import android.Manifest
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.BatteryManager
@@ -14,6 +16,8 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.roshan.graillapse.GrailLapseApp
 import com.roshan.graillapse.MainActivity
 
@@ -31,6 +35,7 @@ class LapseForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                isRunning = false
                 releaseWakeLock()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -38,16 +43,18 @@ class LapseForegroundService : Service() {
             }
             ACTION_UPDATE -> {
                 renewWakeLock()
+                isRunning = true
                 val shots = intent.getIntExtra(EXTRA_SHOTS, 0)
                 val target = intent.getIntExtra(EXTRA_TARGET, 0)
                 val shutter = intent.getStringExtra(EXTRA_SHUTTER) ?: "--"
                 val iso = intent.getIntExtra(EXTRA_ISO, 0)
-                val notification = buildNotification(shots, target, shutter, iso)
+                val notification = buildNotification(this, shots, target, shutter, iso)
                 startForegroundTyped(notification)
             }
             else -> {
                 renewWakeLock()
-                val notification = buildNotification(0, 0, "--", 0)
+                isRunning = true
+                val notification = buildNotification(this, 0, 0, "--", 0)
                 startForegroundTyped(notification)
             }
         }
@@ -61,6 +68,7 @@ class LapseForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         releaseWakeLock()
         super.onDestroy()
     }
@@ -75,34 +83,6 @@ class LapseForegroundService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-    }
-
-    private fun buildNotification(shots: Int, target: Int, shutter: String, iso: Int): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pi = PendingIntent.getActivity(
-            this,
-            0,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val progressText = if (target > 0) "$shots / $target shots" else "$shots shots"
-        val content = if (iso > 0) "$progressText  •  $shutter  •  ISO $iso" else "Preparing Holy Grail lock..."
-
-        return NotificationCompat.Builder(this, GrailLapseApp.CHANNEL_CAPTURE)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("GrailLapse Recording (BG Safe)")
-            .setContentText(content)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setProgress(if (target > 0) target else 0, if (target > 0) shots else 0, target == 0)
-            .setContentIntent(pi)
-            .build()
     }
 
     private fun renewWakeLock() {
@@ -134,6 +114,43 @@ class LapseForegroundService : Service() {
         private const val EXTRA_SHUTTER = "extra_shutter"
         private const val EXTRA_ISO = "extra_iso"
 
+        @Volatile
+        private var isRunning: Boolean = false
+
+        private fun buildNotification(
+            context: Context,
+            shots: Int,
+            target: Int,
+            shutter: String,
+            iso: Int
+        ): Notification {
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pi = PendingIntent.getActivity(
+                context,
+                0,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val progressText = if (target > 0) "$shots / $target shots" else "$shots shots"
+            val content = if (iso > 0) "$progressText  •  $shutter  •  ISO $iso" else "Preparing Holy Grail lock..."
+
+            return NotificationCompat.Builder(context, GrailLapseApp.CHANNEL_CAPTURE)
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setContentTitle("GrailLapse Recording (BG Safe)")
+                .setContentText(content)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .setProgress(if (target > 0) target else 0, if (target > 0) shots else 0, target == 0)
+                .setContentIntent(pi)
+                .build()
+        }
+
         fun isIgnoringBatteryOptimizations(context: Context): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
             val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -163,22 +180,29 @@ class LapseForegroundService : Service() {
             }
         }
 
+        /**
+         * Updates the ongoing capture notification directly via NotificationManagerCompat.notify()
+         * so Android 14–16 never throws IllegalStateException from background startService().
+         */
         fun update(context: Context, shots: Int, target: Int, shutter: String, iso: Int) {
-            val intent = Intent(context, LapseForegroundService::class.java).apply {
-                action = ACTION_UPDATE
-                putExtra(EXTRA_SHOTS, shots)
-                putExtra(EXTRA_TARGET, target)
-                putExtra(EXTRA_SHUTTER, shutter)
-                putExtra(EXTRA_ISO, iso)
+            if (!isRunning) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
             }
-            runCatching { context.startService(intent) }
+            runCatching {
+                val notification = buildNotification(context, shots, target, shutter, iso)
+                NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            }
         }
 
         fun stop(context: Context) {
+            isRunning = false
             val intent = Intent(context, LapseForegroundService::class.java).apply {
                 action = ACTION_STOP
             }
-            runCatching { context.startService(intent) }
+            runCatching { context.stopService(intent) }
         }
 
         fun readBatteryPercent(context: Context): Int {

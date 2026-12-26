@@ -357,9 +357,11 @@ class Camera2Controller(private val context: Context) {
     }
 
     private fun ensureThread() {
-        if (bgThread == null) {
-            bgThread = HandlerThread("GrailLapseCamera2").apply { start() }
-            bgHandler = Handler(bgThread!!.looper)
+        val current = bgThread
+        if (current == null) {
+            val thread = HandlerThread("GrailLapseCamera2").apply { start() }
+            bgThread = thread
+            bgHandler = Handler(thread.looper)
         }
     }
 
@@ -482,14 +484,17 @@ class Camera2Controller(private val context: Context) {
             }, bgHandler)
         }
 
-        val outputs = mutableListOf(previewSurface!!, yuvReader!!.surface, jpegReader!!.surface)
+        val localPreview = previewSurface ?: return
+        val localYuv = yuvReader ?: return
+        val localJpeg = jpegReader ?: return
+        val outputs = mutableListOf(localPreview, localYuv.surface, localJpeg.surface)
 
         if (enableRaw && lens.supportsRaw) {
             val streamMap = characteristics?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
             val rawSize = streamMap?.getOutputSizes(ImageFormat.RAW_SENSOR)
                 ?.maxByOrNull { it.width.toLong() * it.height.toLong() }
             if (rawSize != null) {
-                rawReader = ImageReader.newInstance(rawSize.width, rawSize.height, ImageFormat.RAW_SENSOR, 2).apply {
+                val createdRaw = ImageReader.newInstance(rawSize.width, rawSize.height, ImageFormat.RAW_SENSOR, 2).apply {
                     setOnImageAvailableListener({ reader ->
                         val img = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
                         try {
@@ -509,7 +514,8 @@ class Camera2Controller(private val context: Context) {
                         }
                     }, bgHandler)
                 }
-                outputs.add(rawReader!!.surface)
+                rawReader = createdRaw
+                outputs.add(createdRaw.surface)
             }
         }
 

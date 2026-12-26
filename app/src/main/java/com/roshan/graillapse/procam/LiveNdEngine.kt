@@ -110,10 +110,10 @@ object LiveNdEngine {
                 }
 
                 if (bmp.width == width && bmp.height == height) {
-                    val buf = pxBuf!!
-                    val rArr = rAcc
-                    val gArr = gAcc!!
-                    val bArr = bAcc!!
+                    val buf = pxBuf ?: continue
+                    val rArr = rAcc ?: continue
+                    val gArr = gAcc ?: continue
+                    val bArr = bAcc ?: continue
                     bmp.getPixels(buf, 0, width, 0, 0, width, height)
                     for (i in buf.indices) {
                         val c = buf[i]
