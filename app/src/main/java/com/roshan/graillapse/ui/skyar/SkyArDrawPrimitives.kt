@@ -1,5 +1,6 @@
 package com.roshan.graillapse.ui.skyar
 
+import android.graphics.Paint
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -11,6 +12,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -26,6 +29,22 @@ enum class MoonScaleMode(val label: String, val multiplier: Float) {
     REAL("REAL 0.52°", 1.0f),
     VIEW("2.5× VIEW", 2.5f),
     GUIDE("GUIDE", 4.5f)
+}
+
+// Pre-allocated native Paint objects for razor-sharp two-pass halo text at 120Hz
+private val haloStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeJoin = Paint.Join.ROUND
+    strokeCap = Paint.Cap.ROUND
+    color = 0xCC000000.toInt()
+    textAlign = Paint.Align.CENTER
+    fontFeatureSettings = "tnum"
+}
+
+private val haloFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.FILL
+    textAlign = Paint.Align.CENTER
+    fontFeatureSettings = "tnum"
 }
 
 /**
@@ -49,7 +68,7 @@ internal class LabelRectTracker {
         maxTries: Int = 5,
         preferUp: Boolean = false,
         skipIfCrowded: Boolean = false,
-        padPx: Float = 3f
+        padPx: Float = 4f
     ): Rect? {
         val dir = if (preferUp) -1f else 1f
         for (attempt in 0..maxTries) {
@@ -95,14 +114,14 @@ internal fun DrawScope.drawClippedSkyCurve(
     basis: CameraBasis3D,
     aboveColor: Color,
     aboveStrokePx: Float,
-    belowColor: Color = aboveColor.copy(alpha = aboveColor.alpha * 0.42f),
-    belowStrokePx: Float = aboveStrokePx * 0.8f,
+    belowColor: Color = aboveColor.copy(alpha = aboveColor.alpha * 0.58f),
+    belowStrokePx: Float = aboveStrokePx * 0.65f,
     splitByHorizon: Boolean = false,
     dashedAbove: Boolean = false,
     dashedBelow: Boolean = true
 ) {
     if (coords.size < 2) return
-    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
+    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f))
     val abovePath = Path()
     val belowPath = Path()
     var prevCam = SkyArProjection.worldToCamera(
@@ -151,58 +170,58 @@ internal fun DrawScope.drawClippedSkyCurve(
 }
 
 /**
- * Draws tabular GeistMono text with a dark halo stroke so labels stay crisp over bright skies.
+ * Crisp two-pass native Canvas halo text:
+ * - Pass 1: thin dark outline (Paint.Style.STROKE, 0xCC000000, 3.5f * density, ROUND join)
+ * - Pass 2: clean bright foreground fill (Paint.Style.FILL, zero thick stroke)
  */
 internal fun DrawScope.drawHaloText(
     measurer: TextMeasurer,
     text: String,
     center: Offset,
     textColor: Color,
-    fontSizeSp: Float = 9.5f,
+    fontSizeSp: Float = 13.5f,
     bold: Boolean = true,
     tracker: LabelRectTracker? = null,
     preferUp: Boolean = false,
     skipIfCrowded: Boolean = false
 ) {
-    val fillRes = measurer.measure(
-        text = text,
-        style = TextStyle(
-            fontFamily = GeistMono,
-            fontSize = fontSizeSp.sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-            color = textColor,
-            fontFeatureSettings = "tnum"
-        )
+    val pxSize = fontSizeSp.sp.toPx()
+    val tf = if (bold) SkyArTextureCache.monoBold else SkyArTextureCache.monoMedium
+    haloStrokePaint.textSize = pxSize
+    haloStrokePaint.strokeWidth = 3.5f * density
+    haloStrokePaint.color = 0xCC000000.toInt()
+    haloStrokePaint.typeface = tf
+    haloFillPaint.textSize = pxSize
+    haloFillPaint.color = textColor.toArgb()
+    haloFillPaint.typeface = tf
+
+    val textW = haloFillPaint.measureText(text)
+    val fm = haloFillPaint.fontMetrics
+    val textH = (fm.descent - fm.ascent).coerceAtLeast(pxSize)
+    val desired = Rect(
+        center.x - textW * 0.5f,
+        center.y - textH * 0.5f,
+        center.x + textW * 0.5f,
+        center.y + textH * 0.5f
     )
-    val w = fillRes.size.width.toFloat()
-    val h = fillRes.size.height.toFloat()
-    val desired = Rect(center.x - w * 0.5f, center.y - h * 0.5f, center.x + w * 0.5f, center.y + h * 0.5f)
     val finalRect = if (tracker != null) {
         tracker.place(
             desired = desired,
-            stepY = h + 4.dp.toPx(),
+            stepY = textH + 6.dp.toPx(),
             maxTries = 6,
             preferUp = preferUp,
             skipIfCrowded = skipIfCrowded,
-            padPx = 3.dp.toPx()
+            padPx = 4.dp.toPx()
         ) ?: return
     } else {
         desired
     }
-    val haloRes = measurer.measure(
-        text = text,
-        style = TextStyle(
-            fontFamily = GeistMono,
-            fontSize = fontSizeSp.sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-            color = Color(0xCC06070A),
-            drawStyle = Stroke(width = 3.2.dp.toPx(), join = StrokeJoin.Round),
-            fontFeatureSettings = "tnum"
-        )
-    )
-    val tl = Offset(finalRect.left, finalRect.top)
-    drawText(haloRes, topLeft = tl)
-    drawText(fillRes, topLeft = tl)
+
+    val drawX = finalRect.center.x
+    val baselineY = finalRect.center.y - (fm.ascent + fm.descent) * 0.5f
+    val nc = drawContext.canvas.nativeCanvas
+    nc.drawText(text, drawX, baselineY, haloStrokePaint)
+    nc.drawText(text, drawX, baselineY, haloFillPaint)
 }
 
 internal fun DrawScope.drawFrostedPillTag(
@@ -210,9 +229,9 @@ internal fun DrawScope.drawFrostedPillTag(
     text: String,
     center: Offset,
     textColor: Color,
-    bgColor: Color = Color(0xB80E1015),
-    borderColor: Color = Color.White.copy(alpha = 0.20f),
-    fontSizeSp: Float = 8.5f,
+    bgColor: Color = Color(0xCC0E1016),
+    borderColor: Color = Color.White.copy(alpha = 0.28f),
+    fontSizeSp: Float = 11.5f,
     tracker: LabelRectTracker? = null,
     preferUp: Boolean = false,
     skipIfCrowded: Boolean = false
@@ -227,8 +246,8 @@ internal fun DrawScope.drawFrostedPillTag(
             fontFeatureSettings = "tnum"
         )
     )
-    val padX = 6.dp.toPx()
-    val padY = 2.5.dp.toPx()
+    val padX = 9.dp.toPx()
+    val padY = 4.dp.toPx()
     val boxW = res.size.width + padX * 2f
     val boxH = res.size.height + padY * 2f
     val desired = Rect(
@@ -240,11 +259,11 @@ internal fun DrawScope.drawFrostedPillTag(
     val finalRect = if (tracker != null) {
         tracker.place(
             desired = desired,
-            stepY = boxH + 4.dp.toPx(),
+            stepY = boxH + 5.dp.toPx(),
             maxTries = 6,
             preferUp = preferUp,
             skipIfCrowded = skipIfCrowded,
-            padPx = 2.5.dp.toPx()
+            padPx = 3.dp.toPx()
         ) ?: return
     } else {
         desired
@@ -252,7 +271,7 @@ internal fun DrawScope.drawFrostedPillTag(
     val tl = Offset(finalRect.left, finalRect.top)
     val r = CornerRadius(boxH * 0.5f)
     drawRoundRect(color = bgColor, topLeft = tl, size = Size(boxW, boxH), cornerRadius = r)
-    drawRoundRect(color = borderColor, topLeft = tl, size = Size(boxW, boxH), cornerRadius = r, style = Stroke(1.dp.toPx()))
+    drawRoundRect(color = borderColor, topLeft = tl, size = Size(boxW, boxH), cornerRadius = r, style = Stroke(1.2.dp.toPx()))
     drawText(textLayoutResult = res, topLeft = Offset(tl.x + padX, tl.y + padY))
 }
 
@@ -263,17 +282,17 @@ internal fun DrawScope.drawFrostedCircleBadge(
     center: Offset,
     radiusPx: Float,
     borderColor: Color,
-    bgColor: Color = Color(0xBA0D0F14),
+    bgColor: Color = Color(0xCC0D0F14),
     textColor: Color = Color.White
 ) {
     drawCircle(color = bgColor, radius = radiusPx, center = center)
-    drawCircle(color = borderColor, radius = radiusPx, center = center, style = Stroke(1.2.dp.toPx()))
+    drawCircle(color = borderColor, radius = radiusPx, center = center, style = Stroke(1.5.dp.toPx()))
     if (secondaryText != null) {
         val pRes = measurer.measure(
             text = primaryText,
             style = TextStyle(
                 fontFamily = GeistMono,
-                fontSize = 9.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = textColor,
                 fontFeatureSettings = "tnum"
@@ -283,22 +302,22 @@ internal fun DrawScope.drawFrostedCircleBadge(
             text = secondaryText,
             style = TextStyle(
                 fontFamily = GeistMono,
-                fontSize = 7.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
-                color = textColor.copy(alpha = 0.72f),
+                color = textColor.copy(alpha = 0.80f),
                 fontFeatureSettings = "tnum"
             )
         )
-        drawText(pRes, topLeft = Offset(center.x - pRes.size.width * 0.5f, center.y - pRes.size.height * 0.85f))
-        drawText(sRes, topLeft = Offset(center.x - sRes.size.width * 0.5f, center.y + 1.dp.toPx()))
+        drawText(pRes, topLeft = Offset(center.x - pRes.size.width * 0.5f, center.y - pRes.size.height * 0.88f))
+        drawText(sRes, topLeft = Offset(center.x - sRes.size.width * 0.5f, center.y + 0.5.dp.toPx()))
     } else {
         val res = measurer.measure(
             text = primaryText,
             style = TextStyle(
                 fontFamily = GeistMono,
-                fontSize = 7.5.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = textColor.copy(alpha = 0.82f),
+                color = textColor.copy(alpha = 0.88f),
                 fontFeatureSettings = "tnum"
             )
         )
@@ -318,7 +337,7 @@ internal fun DrawScope.drawDashedRing(
         center = center,
         style = Stroke(
             width = strokePx,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 8f))
         )
     )
 }

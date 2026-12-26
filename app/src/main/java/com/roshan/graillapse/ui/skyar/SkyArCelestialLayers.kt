@@ -27,33 +27,36 @@ import com.roshan.graillapse.ar.SkyArScene
 import com.roshan.graillapse.ar.Vec3
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.sqrt
 
 private val SunAmber = Color(0xFFFF9F0A)
-private val SunNoonCore = Color(0xFFFFF6D6)
+private val SunLabelBright = Color(0xFFFFE082)
 private val SunNoonHalo = Color(0xFFFFC24B)
 private val SunGoldenCore = Color(0xFFFF8C1A)
 private val SunGoldenGlow = Color(0xFFFF5A1F)
 private val SunCivilRed = Color(0xFFC94A32)
 private val SunGhost = Color(0xFF6B5054)
 
+private val MoonLabelBright = Color(0xFFF1F5F9)
 private val MoonHighColor = Color(0xFFE8EDF6)
 private val MoonLowTint = Color(0xFFF0D9B5)
 private val MoonGhost = Color(0xFF635D66)
 
 private val MwIndigo = Color(0xFF6366F1)
-private val MwCyan = Color(0xFF38BDF8)
+private val MwCyan = Color(0xFF7DD3FC)
 
 private const val MW_HALF_SPAN_DEG = 80f
-private const val MW_WIDTH_SCALE = 1.65f
-private const val MW_MAX_VERTS = 48 * 6 * 2 // 48 segments * 6 vertices * 2 floats
+// Increased 1.45x over previous 1.65f (~2.39f) so Sagittarius core & dust lanes pop boldly
+private const val MW_WIDTH_SCALE = 2.39f
+private const val MW_MAX_VERTS = 48 * 6 * 2
 
-// Pre-allocated native paint & color filters for zero per-frame allocations at 120Hz
-private val mwMeshPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-    alpha = 235
-}
-private val mwVertsBuffer = FloatArray(MW_MAX_VERTS)
-private val mwTexsBuffer = FloatArray(MW_MAX_VERTS)
+// Pre-allocated native paints & vertex/UV buffers for zero per-frame allocations at 120Hz
+private val mwMeshPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+private val mwVertsAbove = FloatArray(MW_MAX_VERTS)
+private val mwTexsAbove = FloatArray(MW_MAX_VERTS)
+private val mwVertsBelow = FloatArray(MW_MAX_VERTS)
+private val mwTexsBelow = FloatArray(MW_MAX_VERTS)
 private val texPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 private val tmpDstRect = RectF()
 
@@ -85,7 +88,7 @@ private val sunGhostFilter = ColorMatrixColorFilter(
                     0.82f, 0f, 0f, 0f, 16f,
                     0f, 0.58f, 0f, 0f, 0f,
                     0f, 0f, 0.60f, 0f, 4f,
-                    0f, 0f, 0f, 0.42f, 0f
+                    0f, 0f, 0f, 0.45f, 0f
                 )
             )
         )
@@ -109,16 +112,24 @@ private val moonGhostFilter = ColorMatrixColorFilter(
                     0.76f, 0f, 0f, 0f, 10f,
                     0f, 0.68f, 0f, 0f, 2f,
                     0f, 0f, 0.74f, 0f, 6f,
-                    0f, 0f, 0f, 0.42f, 0f
+                    0f, 0f, 0f, 0.45f, 0f
                 )
             )
         )
     }
 )
 
+private fun isTooCloseToCrossings(pt: Offset, crossingPts: List<Offset>, minDistPx: Float): Boolean {
+    for (i in 0 until crossingPts.size) {
+        val c = crossingPts[i]
+        if (hypot(pt.x - c.x, pt.y - c.y) < minDistPx) return true
+    }
+    return false
+}
+
 /**
- * Elevation-aware Sun 24h arc (10-min samples), hourly haloed labels,
- * vertical Sunrise/Sunset meridian beams, and real solar photosphere RGBA texture.
+ * Bold elevation-aware Sun 24h arc (4.5dp above / 2.5dp dashed below),
+ * exact round-hour 13.5sp crisp halo labels, RISE/SET pills, and >=68dp real photosphere Sun.
  */
 internal fun DrawScope.drawSunLayer(
     measurer: TextMeasurer,
@@ -131,63 +142,82 @@ internal fun DrawScope.drawSunLayer(
     drawClippedSkyCurve(
         coords = scene.sunPath24h,
         basis = basis,
-        aboveColor = SunAmber.copy(alpha = 0.88f),
-        aboveStrokePx = 3.dp.toPx(),
-        belowColor = SunCivilRed.copy(alpha = 0.36f),
-        belowStrokePx = 1.6.dp.toPx(),
+        aboveColor = SunAmber.copy(alpha = 0.94f),
+        aboveStrokePx = 4.5.dp.toPx(),
+        belowColor = SunCivilRed.copy(alpha = 0.62f),
+        belowStrokePx = 2.5.dp.toPx(),
         splitByHorizon = true,
         dashedAbove = false,
         dashedBelow = true
     )
 
-    drawCrossingBeams(measurer, scene.sunCrossings, basis, SunGoldenCore, dashed = false, tracker = tracker)
+    val crossingPts = drawCrossingBeams(
+        measurer = measurer,
+        crossings = scene.sunCrossings,
+        basis = basis,
+        color = SunGoldenCore,
+        dashed = false,
+        tracker = tracker
+    )
 
     val sunPt = SkyArProjection.projectOffset(scene.sunNow.azDeg, scene.sunNow.altDeg, basis, marginFactor = 0.15f)
     if (sunPt != null) {
         val alt = scene.sunNow.altDeg
-        val coreR = SkyArProjection.angularRadiusPx(0.27f * 4.6f, hFovDeg, basis.widthPx)
-            .coerceIn(12.dp.toPx(), 20.dp.toPx())
+        // Minimum visible Sun diameter: 68dp (radius >= 34dp)
+        val coreR = SkyArProjection.angularRadiusPx(0.27f * 7.5f, hFovDeg, basis.widthPx)
+            .coerceAtLeast(34.dp.toPx())
+            .coerceAtMost(46.dp.toPx())
         drawPhotosphereSun(sunPt, coreR, alt, sunBitmap)
         val tagColor = when {
-            alt > 20f -> SunNoonCore
-            alt >= 0f -> SunGoldenCore
-            alt >= -6f -> SunCivilRed
-            else -> Color(0xFF9F8488)
+            alt > -6f -> SunLabelBright
+            else -> Color(0xFFD1B3B8)
         }
         drawHaloText(
             measurer = measurer,
             text = String.format(Locale.US, "SUN %+.0f°", alt),
-            center = sunPt + Offset(0f, coreR + 14.dp.toPx()),
+            center = sunPt + Offset(0f, coreR + 18.dp.toPx()),
             textColor = tagColor,
-            fontSizeSp = 9f,
+            fontSizeSp = 13.5f,
+            bold = true,
             tracker = tracker,
             preferUp = false,
             skipIfCrowded = false
         )
     }
 
-    // Lower-priority hourly Sun ticks drawn after primary Sun label
+    // Deduplicated round-hour ticks skipped within 42dp of RISE/SET pills
+    val seenHours = HashSet<String>(24)
+    val minCrossDist = 42.dp.toPx()
+    val dotR = 5.5.dp.toPx()
     scene.sunPath24h.forEach { p ->
-        if (p.label.isNotEmpty() && p.altDeg > -14f) {
+        if (p.label.isNotEmpty() && p.altDeg > -20f && seenHours.add(p.label)) {
             val pt = SkyArProjection.projectOffset(p.azDeg, p.altDeg, basis, marginFactor = 0.08f)
             if (pt != null) {
                 val above = p.altDeg >= 0f
                 drawCircle(
-                    color = if (above) SunAmber else SunCivilRed.copy(alpha = 0.6f),
-                    radius = if (above) 3.dp.toPx() else 2.dp.toPx(),
+                    color = if (above) SunAmber else SunCivilRed.copy(alpha = 0.78f),
+                    radius = dotR,
                     center = pt
                 )
-                drawHaloText(
-                    measurer = measurer,
-                    text = p.label,
-                    center = pt + Offset(0f, -13.dp.toPx()),
-                    textColor = if (above) Color(0xFFFFE1A8) else Color(0xFFC98A7A),
-                    fontSizeSp = 8.5f,
-                    bold = above,
-                    tracker = tracker,
-                    preferUp = true,
-                    skipIfCrowded = true
+                drawCircle(
+                    color = Color(0xCC06070A),
+                    radius = dotR,
+                    center = pt,
+                    style = Stroke(1.2.dp.toPx())
                 )
+                if (!isTooCloseToCrossings(pt, crossingPts, minCrossDist)) {
+                    drawHaloText(
+                        measurer = measurer,
+                        text = p.label,
+                        center = pt + Offset(0f, -18.dp.toPx()),
+                        textColor = if (above) SunLabelBright else Color(0xFFE0A496),
+                        fontSizeSp = 13.5f,
+                        bold = true,
+                        tracker = tracker,
+                        preferUp = true,
+                        skipIfCrowded = true
+                    )
+                }
             }
         }
     }
@@ -201,18 +231,18 @@ private fun DrawScope.drawPhotosphereSun(
 ) {
     when {
         alt > 20f -> {
-            drawCircle(SunNoonHalo.copy(alpha = 0.24f), coreR * 2.1f, center)
-            drawCircle(SunNoonHalo.copy(alpha = 0.45f), coreR * 1.45f, center)
+            drawCircle(SunNoonHalo.copy(alpha = 0.22f), coreR * 1.9f, center)
+            drawCircle(SunNoonHalo.copy(alpha = 0.42f), coreR * 1.38f, center)
         }
         alt >= 0f -> {
-            drawCircle(SunGoldenGlow.copy(alpha = 0.24f), coreR * 2.6f, center)
-            drawCircle(SunGoldenGlow.copy(alpha = 0.44f), coreR * 1.65f, center)
+            drawCircle(SunGoldenGlow.copy(alpha = 0.24f), coreR * 2.15f, center)
+            drawCircle(SunGoldenGlow.copy(alpha = 0.44f), coreR * 1.48f, center)
         }
         alt >= -6f -> {
-            drawCircle(SunCivilRed.copy(alpha = 0.28f), coreR * 1.85f, center)
+            drawCircle(SunCivilRed.copy(alpha = 0.28f), coreR * 1.65f, center)
         }
         else -> {
-            drawDashedRing(center, coreR * 1.18f, SunGhost.copy(alpha = 0.72f), 1.3.dp.toPx())
+            drawDashedRing(center, coreR * 1.12f, SunGhost.copy(alpha = 0.82f), 1.8.dp.toPx())
         }
     }
 
@@ -224,7 +254,7 @@ private fun DrawScope.drawPhotosphereSun(
             else -> sunGhostFilter
         }
         texPaint.alpha = 255
-        val r = if (alt < -6f) coreR * 0.94f else coreR
+        val r = if (alt < -6f) coreR * 0.96f else coreR
         val ovalPath = Path().apply {
             addOval(Rect(center.x - r, center.y - r, center.x + r, center.y + r))
         }
@@ -234,18 +264,18 @@ private fun DrawScope.drawPhotosphereSun(
         }
     } else {
         val fallbackColor = when {
-            alt > 20f -> SunNoonCore
+            alt > 20f -> SunLabelBright
             alt >= 0f -> SunGoldenCore
             alt >= -6f -> SunCivilRed
-            else -> SunGhost.copy(alpha = 0.42f)
+            else -> SunGhost.copy(alpha = 0.45f)
         }
         drawCircle(fallbackColor, coreR, center)
     }
 }
 
 /**
- * True angular-size Moon with 3-way scale (REAL 0.52° / 2.5× / GUIDE 4.5×),
- * real lunar surface RGBA texture, terminator phase shadow, 3-tier altitude tint, & rise/set beams.
+ * Bold Moon 24h arc (4dp above / 2.5dp dashed below), exact round-hour 13.5sp crisp halo labels,
+ * REAL 0.52° (with 24dp locator ring), 2.5× VIEW (>=48dp), GUIDE (>=72dp), real lunar texture & phase shadow.
  */
 internal fun DrawScope.drawMoonLayer(
     measurer: TextMeasurer,
@@ -259,16 +289,23 @@ internal fun DrawScope.drawMoonLayer(
     drawClippedSkyCurve(
         coords = scene.moonPath24h,
         basis = basis,
-        aboveColor = MoonHighColor.copy(alpha = 0.74f),
-        aboveStrokePx = 2.5.dp.toPx(),
-        belowColor = MoonGhost.copy(alpha = 0.34f),
-        belowStrokePx = 1.4.dp.toPx(),
+        aboveColor = MoonHighColor.copy(alpha = 0.88f),
+        aboveStrokePx = 4.dp.toPx(),
+        belowColor = MoonGhost.copy(alpha = 0.56f),
+        belowStrokePx = 2.5.dp.toPx(),
         splitByHorizon = true,
         dashedAbove = false,
         dashedBelow = true
     )
 
-    drawCrossingBeams(measurer, scene.moonCrossings, basis, MoonLowTint.copy(alpha = 0.72f), dashed = true, tracker = tracker)
+    val crossingPts = drawCrossingBeams(
+        measurer = measurer,
+        crossings = scene.moonCrossings,
+        basis = basis,
+        color = MoonLowTint.copy(alpha = 0.88f),
+        dashed = true,
+        tracker = tracker
+    )
 
     val moonPt = SkyArProjection.projectOffset(scene.moonNow.azDeg, scene.moonNow.altDeg, basis, marginFactor = 0.15f)
     if (moonPt != null) {
@@ -278,51 +315,67 @@ internal fun DrawScope.drawMoonLayer(
             hFovDeg,
             basis.widthPx
         ).coerceAtLeast(3.5.dp.toPx())
-        val discR = (realRadiusPx * scaleMode.multiplier).coerceIn(3.5.dp.toPx(), 32.dp.toPx())
+        val discR = when (scaleMode) {
+            MoonScaleMode.REAL -> realRadiusPx
+            MoonScaleMode.VIEW -> (realRadiusPx * scaleMode.multiplier).coerceAtLeast(24.dp.toPx()) // 48dp min diam
+            MoonScaleMode.GUIDE -> (realRadiusPx * scaleMode.multiplier).coerceAtLeast(36.dp.toPx()) // 72dp min diam
+        }
         val litColor = when {
-            alt > 20f -> MoonHighColor
+            alt > 20f -> MoonLabelBright
             alt >= 0f -> MoonLowTint
-            else -> MoonGhost.copy(alpha = 0.42f)
+            else -> MoonGhost.copy(alpha = 0.45f)
         }
         val waxing = scene.moonPhaseAngleDeg in 0f..180f
 
         drawTexturedMoon(moonPt, discR, alt, scene.moonIllum, waxing, scaleMode, litColor, moonBitmap)
 
         val pct = (scene.moonIllum * 100f).toInt()
-        val labelOffset = if (scaleMode == MoonScaleMode.REAL) discR + 22.dp.toPx() else discR + 14.dp.toPx()
+        val labelOffset = if (scaleMode == MoonScaleMode.REAL) 24.dp.toPx() + 18.dp.toPx() else discR + 18.dp.toPx()
         drawHaloText(
             measurer = measurer,
             text = String.format(Locale.US, "MOON %d%% • %.2f°", pct, scene.moonAngularDiamDeg),
             center = moonPt + Offset(0f, labelOffset),
-            textColor = litColor.copy(alpha = if (alt < 0f) 0.85f else 1f),
-            fontSizeSp = 8.5f,
+            textColor = if (alt >= 0f) MoonLabelBright else Color(0xFFBDB6C2),
+            fontSizeSp = 13.5f,
+            bold = true,
             tracker = tracker,
             preferUp = false,
             skipIfCrowded = false
         )
     }
 
+    val seenHours = HashSet<String>(24)
+    val minCrossDist = 42.dp.toPx()
+    val dotR = 5.5.dp.toPx()
     scene.moonPath24h.forEach { p ->
-        if (p.label.isNotEmpty() && p.altDeg > -10f) {
+        if (p.label.isNotEmpty() && p.altDeg > -14f && seenHours.add(p.label)) {
             val pt = SkyArProjection.projectOffset(p.azDeg, p.altDeg, basis, marginFactor = 0.08f)
             if (pt != null) {
                 val above = p.altDeg >= 0f
                 drawCircle(
-                    color = if (above) MoonHighColor.copy(alpha = 0.9f) else MoonGhost.copy(alpha = 0.6f),
-                    radius = 2.2.dp.toPx(),
+                    color = if (above) MoonLabelBright else MoonGhost.copy(alpha = 0.78f),
+                    radius = dotR,
                     center = pt
                 )
-                drawHaloText(
-                    measurer = measurer,
-                    text = p.label,
-                    center = pt + Offset(0f, 12.dp.toPx()),
-                    textColor = if (above) MoonHighColor.copy(alpha = 0.85f) else MoonGhost.copy(alpha = 0.7f),
-                    fontSizeSp = 8f,
-                    bold = false,
-                    tracker = tracker,
-                    preferUp = false,
-                    skipIfCrowded = true
+                drawCircle(
+                    color = Color(0xCC06070A),
+                    radius = dotR,
+                    center = pt,
+                    style = Stroke(1.2.dp.toPx())
                 )
+                if (!isTooCloseToCrossings(pt, crossingPts, minCrossDist)) {
+                    drawHaloText(
+                        measurer = measurer,
+                        text = p.label,
+                        center = pt + Offset(0f, 18.dp.toPx()),
+                        textColor = if (above) MoonLabelBright else Color(0xFFC2BBC6),
+                        fontSizeSp = 13.5f,
+                        bold = true,
+                        tracker = tracker,
+                        preferUp = false,
+                        skipIfCrowded = true
+                    )
+                }
             }
         }
     }
@@ -339,7 +392,7 @@ private fun DrawScope.drawTexturedMoon(
     moonBitmap: Bitmap?
 ) {
     if (scaleMode == MoonScaleMode.REAL) {
-        drawDashedRing(center, (discR + 10.dp.toPx()).coerceAtLeast(15.dp.toPx()), litColor.copy(alpha = 0.65f), 1.dp.toPx())
+        drawDashedRing(center, 24.dp.toPx(), litColor.copy(alpha = 0.85f), 1.6.dp.toPx())
     }
 
     val ovalRect = Rect(center.x - discR, center.y - discR, center.x + discR, center.y + discR)
@@ -376,9 +429,9 @@ private fun DrawScope.drawTexturedMoon(
     }
 
     if (alt < 0f) {
-        drawDashedRing(center, discR + 2.dp.toPx(), MoonGhost.copy(alpha = 0.78f), 1.1.dp.toPx())
+        drawDashedRing(center, discR + 3.dp.toPx(), MoonGhost.copy(alpha = 0.84f), 1.5.dp.toPx())
     } else {
-        drawCircle(litColor.copy(alpha = 0.65f), discR, center, style = Stroke(0.9.dp.toPx()))
+        drawCircle(litColor.copy(alpha = 0.72f), discR, center, style = Stroke(1.2.dp.toPx()))
     }
 }
 
@@ -407,9 +460,9 @@ private fun buildMoonPhasePath(center: Offset, r: Float, illum: Float, waxing: B
 }
 
 /**
- * True J2000 Milky Way rendered with the real photorealistic RGBA WebP band curved smoothly
- * along the 3D Galactic Plane (zero flat grey polygons), delicate cyan coordinate spine,
- * Sgr A* core badge placed 28dp below the bulge, sidereal 24h path, and 12 bright catalog stars.
+ * True J2000 Milky Way rendered with the real photorealistic RGBA WebP band (1.45× wider,
+ * 0.95 alpha above / 0.60 below horizon), delicate cyan spine, 11.5sp MW CORE pill below bulge,
+ * sidereal 24h path, and 12 bright catalog stars.
  */
 internal fun DrawScope.drawMilkyWayAndStarsLayer(
     measurer: TextMeasurer,
@@ -419,87 +472,95 @@ internal fun DrawScope.drawMilkyWayAndStarsLayer(
     textures: SkyArTextures,
     tracker: LabelRectTracker
 ) {
-    // 1) Real curved photorealistic Milky Way RGBA band centered on Sgr A* (l = 0°, u = 0.5)
     drawCurvedMilkyWayTexture(scene.galacticRibbon, basis, textures)
 
-    // Delicate cyan Galactic Plane spine line over the texture
     drawClippedSkyCurve(
         coords = scene.galacticPlane,
         basis = basis,
-        aboveColor = MwCyan.copy(alpha = 0.36f),
-        aboveStrokePx = 1.2.dp.toPx(),
+        aboveColor = MwCyan.copy(alpha = 0.48f),
+        aboveStrokePx = 1.6.dp.toPx(),
+        belowColor = MwIndigo.copy(alpha = 0.34f),
+        belowStrokePx = 1.2.dp.toPx(),
         splitByHorizon = true,
         dashedAbove = false,
         dashedBelow = true
     )
 
-    // 2) Sidereal Sgr A* Core 24h path + rise/set horizon beams
     drawClippedSkyCurve(
         coords = scene.galacticCorePath24h,
         basis = basis,
-        aboveColor = MwCyan.copy(alpha = 0.50f),
-        aboveStrokePx = 1.5.dp.toPx(),
-        belowColor = MwIndigo.copy(alpha = 0.22f),
-        belowStrokePx = 1.dp.toPx(),
+        aboveColor = MwCyan.copy(alpha = 0.62f),
+        aboveStrokePx = 2.2.dp.toPx(),
+        belowColor = MwIndigo.copy(alpha = 0.36f),
+        belowStrokePx = 1.6.dp.toPx(),
         splitByHorizon = true,
         dashedAbove = true,
         dashedBelow = true
     )
-    drawCrossingBeams(measurer, scene.galacticCoreCrossings, basis, MwCyan.copy(alpha = 0.72f), dashed = true, tracker = tracker)
 
-    // 3) Galactic Core (Sgr A*) subtle reticle + badge placed 28dp BELOW bulge so core stays unobstructed
+    val crossingPts = drawCrossingBeams(
+        measurer = measurer,
+        crossings = scene.galacticCoreCrossings,
+        basis = basis,
+        color = MwCyan,
+        dashed = true,
+        tracker = tracker
+    )
+
     SkyArProjection.projectOffset(scene.galacticCore.azDeg, scene.galacticCore.altDeg, basis, 0.14f)?.let { gcPt ->
-        drawCircle(MwCyan.copy(alpha = 0.55f), 8.dp.toPx(), gcPt, style = Stroke(1.1.dp.toPx()))
-        drawCircle(MwCyan, 2.5.dp.toPx(), gcPt)
+        drawCircle(MwCyan.copy(alpha = 0.72f), 11.dp.toPx(), gcPt, style = Stroke(1.5.dp.toPx()))
+        drawCircle(MwCyan, 3.5.dp.toPx(), gcPt)
         drawFrostedPillTag(
             measurer = measurer,
             text = String.format(Locale.US, "MW CORE  %03d° / %+02d°", scene.galacticCore.azDeg.toInt(), scene.galacticCore.altDeg.toInt()),
-            center = gcPt + Offset(0f, 28.dp.toPx()),
+            center = gcPt + Offset(0f, 34.dp.toPx()),
             textColor = MwCyan,
-            bgColor = Color(0xC20B0D14),
-            borderColor = MwCyan.copy(alpha = 0.45f),
-            fontSizeSp = 8.2f,
+            bgColor = Color(0xCC0B0D14),
+            borderColor = MwCyan.copy(alpha = 0.55f),
+            fontSizeSp = 11.5f,
             tracker = tracker,
             preferUp = false,
             skipIfCrowded = false
         )
     }
 
-    // 4) Sidereal hourly labels (lower priority, skipped if colliding)
+    val seenHours = HashSet<String>(24)
+    val minCrossDist = 42.dp.toPx()
     scene.galacticCorePath24h.forEach { p ->
-        if (p.label.isNotEmpty() && p.altDeg > -5f) {
+        if (p.label.isNotEmpty() && p.altDeg > -5f && seenHours.add(p.label)) {
             SkyArProjection.projectOffset(p.azDeg, p.altDeg, basis, 0.06f)?.let { pt ->
-                drawCircle(MwCyan.copy(alpha = 0.65f), 2.dp.toPx(), pt)
-                drawHaloText(
-                    measurer = measurer,
-                    text = p.label,
-                    center = pt + Offset(0f, -11.dp.toPx()),
-                    textColor = MwCyan.copy(alpha = 0.82f),
-                    fontSizeSp = 7.5f,
-                    bold = false,
-                    tracker = tracker,
-                    preferUp = true,
-                    skipIfCrowded = true
-                )
+                drawCircle(MwCyan.copy(alpha = 0.85f), 4.dp.toPx(), pt)
+                if (!isTooCloseToCrossings(pt, crossingPts, minCrossDist)) {
+                    drawHaloText(
+                        measurer = measurer,
+                        text = p.label,
+                        center = pt + Offset(0f, -16.dp.toPx()),
+                        textColor = MwCyan,
+                        fontSizeSp = 12.5f,
+                        bold = true,
+                        tracker = tracker,
+                        preferUp = true,
+                        skipIfCrowded = true
+                    )
+                }
             }
         }
     }
 
-    // 5) 12 offline bright catalog stars (Polaris, Sirius, Vega, etc.)
     scene.brightStars.forEach { star ->
         val sPt = SkyArProjection.projectOffset(star.azDeg, star.altDeg, basis, marginFactor = 0.08f)
         if (sPt != null && star.altDeg > -8f) {
             val col = Color(star.colorHex)
-            drawCircle(col.copy(alpha = 0.28f), 7.dp.toPx(), sPt)
-            drawCircle(col, 2.8.dp.toPx(), sPt)
+            drawCircle(col.copy(alpha = 0.34f), 8.5.dp.toPx(), sPt)
+            drawCircle(col, 3.6.dp.toPx(), sPt)
             val showLabel = calibrateMode || star.altDeg > 2f
             if (showLabel) {
                 drawHaloText(
                     measurer = measurer,
                     text = star.name.uppercase(Locale.US),
-                    center = sPt + Offset(0f, 12.dp.toPx()),
-                    textColor = col.copy(alpha = 0.92f),
-                    fontSizeSp = 7.8f,
+                    center = sPt + Offset(0f, 16.dp.toPx()),
+                    textColor = col,
+                    fontSizeSp = 11.5f,
                     bold = star.name == "Polaris" || calibrateMode,
                     tracker = tracker,
                     preferUp = false,
@@ -510,11 +571,6 @@ internal fun DrawScope.drawMilkyWayAndStarsLayer(
     }
 }
 
-/**
- * Maps skyar_milkyway_band.webp onto the true J2000 Galactic Plane (-80°..+80° in 5° steps)
- * using explicit UV coordinates via Canvas.drawVertices so Sgr A* stays locked at u = 0.5
- * even when half the arch extends behind the camera near plane.
- */
 private fun DrawScope.drawCurvedMilkyWayTexture(
     ribbon: List<GalacticRibbonPoint>,
     basis: CameraBasis3D,
@@ -541,10 +597,10 @@ private fun DrawScope.drawCurvedMilkyWayTexture(
 
     val bmpW = bmp.width.toFloat()
     val bmpH = bmp.height.toFloat()
-    var vIdx = 0
+    var aboveIdx = 0
+    var belowIdx = 0
 
     for (i in 0 until stations.size - 1) {
-        if (vIdx + 12 > MW_MAX_VERTS) break
         val (lA, a) = stations[i]
         val (lB, b) = stations[i + 1]
 
@@ -581,42 +637,47 @@ private fun DrawScope.drawCurvedMilkyWayTexture(
 
         val uA = ((lA + MW_HALF_SPAN_DEG) / (MW_HALF_SPAN_DEG * 2f)) * bmpW
         val uB = ((lB + MW_HALF_SPAN_DEG) / (MW_HALF_SPAN_DEG * 2f)) * bmpW
+        val isAbove = a.center.altDeg >= 0f || b.center.altDeg >= 0f
 
-        // Triangle 1: nA, sA, nB
-        writeVertex(vIdx, pNA.x, pNA.y, uA, 0f)
-        writeVertex(vIdx + 2, pSA.x, pSA.y, uA, bmpH)
-        writeVertex(vIdx + 4, pNB.x, pNB.y, uB, 0f)
-        // Triangle 2: nB, sA, sB
-        writeVertex(vIdx + 6, pNB.x, pNB.y, uB, 0f)
-        writeVertex(vIdx + 8, pSA.x, pSA.y, uA, bmpH)
-        writeVertex(vIdx + 10, pSB.x, pSB.y, uB, bmpH)
-        vIdx += 12
+        if (isAbove && aboveIdx + 12 <= MW_MAX_VERTS) {
+            writeQuad(mwVertsAbove, mwTexsAbove, aboveIdx, pNA, pSA, pNB, pSB, uA, uB, bmpH)
+            aboveIdx += 12
+        } else if (!isAbove && belowIdx + 12 <= MW_MAX_VERTS) {
+            writeQuad(mwVertsBelow, mwTexsBelow, belowIdx, pNA, pSA, pNB, pSB, uA, uB, bmpH)
+            belowIdx += 12
+        }
     }
 
-    if (vIdx > 0) {
-        mwMeshPaint.shader = shader
-        drawContext.canvas.nativeCanvas.drawVertices(
-            AndroidCanvas.VertexMode.TRIANGLES,
-            vIdx,
-            mwVertsBuffer,
-            0,
-            mwTexsBuffer,
-            0,
-            null,
-            0,
-            null,
-            0,
-            0,
-            mwMeshPaint
-        )
+    val nc = drawContext.canvas.nativeCanvas
+    mwMeshPaint.shader = shader
+    if (belowIdx > 0) {
+        mwMeshPaint.alpha = 153 // 0.60f below horizon
+        nc.drawVertices(AndroidCanvas.VertexMode.TRIANGLES, belowIdx, mwVertsBelow, 0, mwTexsBelow, 0, null, 0, null, 0, 0, mwMeshPaint)
+    }
+    if (aboveIdx > 0) {
+        mwMeshPaint.alpha = 242 // 0.95f above horizon
+        nc.drawVertices(AndroidCanvas.VertexMode.TRIANGLES, aboveIdx, mwVertsAbove, 0, mwTexsAbove, 0, null, 0, null, 0, 0, mwMeshPaint)
     }
 }
 
-private fun writeVertex(index: Int, x: Float, y: Float, u: Float, v: Float) {
-    mwVertsBuffer[index] = x
-    mwVertsBuffer[index + 1] = y
-    mwTexsBuffer[index] = u
-    mwTexsBuffer[index + 1] = v
+private fun writeQuad(
+    verts: FloatArray,
+    texs: FloatArray,
+    idx: Int,
+    pNA: Offset,
+    pSA: Offset,
+    pNB: Offset,
+    pSB: Offset,
+    uA: Float,
+    uB: Float,
+    bmpH: Float
+) {
+    verts[idx] = pNA.x; verts[idx + 1] = pNA.y; texs[idx] = uA; texs[idx + 1] = 0f
+    verts[idx + 2] = pSA.x; verts[idx + 3] = pSA.y; texs[idx + 2] = uA; texs[idx + 3] = bmpH
+    verts[idx + 4] = pNB.x; verts[idx + 5] = pNB.y; texs[idx + 4] = uB; texs[idx + 5] = 0f
+    verts[idx + 6] = pNB.x; verts[idx + 7] = pNB.y; texs[idx + 6] = uB; texs[idx + 7] = 0f
+    verts[idx + 8] = pSA.x; verts[idx + 9] = pSA.y; texs[idx + 8] = uA; texs[idx + 9] = bmpH
+    verts[idx + 10] = pSB.x; verts[idx + 11] = pSB.y; texs[idx + 10] = uB; texs[idx + 11] = bmpH
 }
 
 private fun widenEdge(center: Vec3, edge: Vec3, scale: Float): Vec3 {
@@ -634,33 +695,37 @@ private fun DrawScope.drawCrossingBeams(
     color: Color,
     dashed: Boolean,
     tracker: LabelRectTracker
-) {
-    val dash = if (dashed) PathEffect.dashPathEffect(floatArrayOf(8f, 8f)) else null
+): List<Offset> {
+    val dash = if (dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 10f)) else null
+    val placed = ArrayList<Offset>(crossings.size)
     crossings.forEach { c ->
         val topCam = SkyArProjection.worldToCamera(SkyArProjection.altAzToWorld(c.azDeg, 18f), basis)
         val botCam = SkyArProjection.worldToCamera(SkyArProjection.altAzToWorld(c.azDeg, 0f), basis)
         val seg = SkyArProjection.clipAndProjectSegment(topCam, botCam, basis)
         if (seg != null) {
             drawLine(
-                color = color.copy(alpha = 0.65f),
+                color = color.copy(alpha = 0.78f),
                 start = seg.first,
                 end = seg.second,
-                strokeWidth = 1.4.dp.toPx(),
+                strokeWidth = 2.dp.toPx(),
                 cap = StrokeCap.Round,
                 pathEffect = dash
             )
+            val pillCenter = seg.second + Offset(0f, 32.dp.toPx())
+            placed.add(pillCenter)
             drawFrostedPillTag(
                 measurer = measurer,
                 text = "${c.label} ${c.timeStr}",
-                center = seg.second + Offset(0f, 24.dp.toPx()),
+                center = pillCenter,
                 textColor = color,
-                bgColor = Color(0xCC0D0F14),
-                borderColor = color.copy(alpha = 0.55f),
-                fontSizeSp = 7.5f,
+                bgColor = Color(0xD80D0F14),
+                borderColor = color.copy(alpha = 0.65f),
+                fontSizeSp = 11.5f,
                 tracker = tracker,
                 preferUp = false,
                 skipIfCrowded = false
             )
         }
     }
+    return placed
 }

@@ -129,8 +129,17 @@ object AstroEphemerisEngine {
         val sunNow = sunAltAz(timeMs, latDeg, lonDeg)
         val moonSample = moonFullSample(timeMs, latDeg, lonDeg)
 
-        val fmtHour12 = SimpleDateFormat("h:mm a", Locale.US)
+        val fmtHour12 = SimpleDateFormat("hh:00 a", Locale.US)
         val fmtHour24 = SimpleDateFormat("HH:mm", Locale.US)
+
+        // Snap startDayMs to an exact round top-of-hour so ticks read 07:00 am, 08:00 am, never 6:44 am
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = timeMs - 12L * 3600_000L
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val startDayMs = cal.timeInMillis
 
         // 1) Sun & Moon sampled every 10 minutes across 24h (145 pts)
         val sunPath = ArrayList<SkyCoord>(145)
@@ -142,7 +151,6 @@ object AstroEphemerisEngine {
         var blueHourMs = 0L
         var moonriseMs = 0L
 
-        val startDayMs = timeMs - 12L * 3600_000L
         var prevSun = sunAltAz(startDayMs, latDeg, lonDeg)
         var prevMoon = moonFullSample(startDayMs, latDeg, lonDeg).coord
 

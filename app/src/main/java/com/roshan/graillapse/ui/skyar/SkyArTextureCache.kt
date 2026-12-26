@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Shader
+import android.graphics.Typeface
+import androidx.core.content.res.ResourcesCompat
 import com.roshan.graillapse.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,6 +33,14 @@ object SkyArTextureCache {
     @Volatile
     private var cached: SkyArTextures? = null
 
+    @Volatile
+    var monoBold: Typeface? = null
+        private set
+
+    @Volatile
+    var monoMedium: Typeface? = null
+        private set
+
     fun peek(): SkyArTextures? = cached
 
     suspend fun loadOnce(context: Context): SkyArTextures {
@@ -38,6 +48,14 @@ object SkyArTextureCache {
         val appCtx = context.applicationContext
         return withContext(Dispatchers.IO) {
             cached?.let { return@withContext it }
+            if (monoBold == null) {
+                monoBold = runCatching { ResourcesCompat.getFont(appCtx, R.font.geist_mono_bold) }.getOrNull()
+                    ?: Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            }
+            if (monoMedium == null) {
+                monoMedium = runCatching { ResourcesCompat.getFont(appCtx, R.font.geist_mono_medium) }.getOrNull()
+                    ?: Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            }
             val opts = BitmapFactory.Options().apply {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
                 inScaled = false

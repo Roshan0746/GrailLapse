@@ -35,7 +35,7 @@ internal fun DrawScope.drawAltAzDome(
     basis: CameraBasis3D,
     tracker: LabelRectTracker
 ) {
-    // Meridian ribs every 22.5° (45° brighter, 22.5° subtle)
+    // Meridian ribs every 22.5° (45° brighter 1.4dp, 22.5° subtle 1.0dp)
     for (step in 0 until 16) {
         val az = step * 22.5f
         val isMajor = step % 2 == 0
@@ -46,14 +46,14 @@ internal fun DrawScope.drawAltAzDome(
         drawClippedSkyCurve(
             coords = pts,
             basis = basis,
-            aboveColor = Color.White.copy(alpha = if (isMajor) 0.16f else 0.08f),
-            aboveStrokePx = if (isMajor) 1.dp.toPx() else 0.7.dp.toPx(),
+            aboveColor = Color.White.copy(alpha = if (isMajor) 0.22f else 0.11f),
+            aboveStrokePx = if (isMajor) 1.4.dp.toPx() else 1.0.dp.toPx(),
             splitByHorizon = false,
             dashedAbove = !isMajor
         )
     }
 
-    // Altitude rings (-60°, -30°, +30°, +60°)
+    // Altitude rings (-60°, -30°, +30°, +60°) — 1.4dp
     DOME_ALT_RINGS.forEach { altDeg ->
         val pts = ArrayList<SkyCoord>(73)
         for (az in 0..360 step 5) {
@@ -62,14 +62,14 @@ internal fun DrawScope.drawAltAzDome(
         drawClippedSkyCurve(
             coords = pts,
             basis = basis,
-            aboveColor = Color.White.copy(alpha = if (altDeg > 0f) 0.18f else 0.11f),
-            aboveStrokePx = 0.9.dp.toPx(),
+            aboveColor = Color.White.copy(alpha = if (altDeg > 0f) 0.22f else 0.14f),
+            aboveStrokePx = 1.4.dp.toPx(),
             splitByHorizon = false,
             dashedAbove = altDeg < 0f
         )
     }
 
-    // Bold 0° Horizon ring
+    // Bold 0° Horizon ring — 2.5dp
     val horizonPts = ArrayList<SkyCoord>(73)
     for (az in 0..360 step 5) {
         horizonPts.add(SkyCoord(az.toFloat(), 0f))
@@ -77,14 +77,14 @@ internal fun DrawScope.drawAltAzDome(
     drawClippedSkyCurve(
         coords = horizonPts,
         basis = basis,
-        aboveColor = DomeHorizonGreen.copy(alpha = 0.65f),
-        aboveStrokePx = 2.dp.toPx(),
+        aboveColor = DomeHorizonGreen.copy(alpha = 0.78f),
+        aboveStrokePx = 2.5.dp.toPx(),
         splitByHorizon = false,
         dashedAbove = false
     )
 
-    // Major circular horizon badges first so they reserve their screen space
-    val majorR = 18.dp.toPx()
+    // Major circular horizon badges first (46dp diameter = 23dp radius) so they reserve screen space
+    val majorR = 23.dp.toPx()
     MAJOR_HORIZON.forEach { (az, lbl) ->
         val pt = SkyArProjection.projectOffset(az, 0f, basis, marginFactor = 0.1f)
         if (pt != null) {
@@ -96,15 +96,15 @@ internal fun DrawScope.drawAltAzDome(
                 secondaryText = "${az.toInt()}°",
                 center = pt,
                 radiusPx = majorR,
-                borderColor = if (isNorth) DomeNorthRed else Color.White.copy(alpha = 0.34f),
-                bgColor = if (isNorth) DomeNorthRed.copy(alpha = 0.22f) else Color(0xC20E1016),
+                borderColor = if (isNorth) DomeNorthRed else Color.White.copy(alpha = 0.44f),
+                bgColor = if (isNorth) DomeNorthRed.copy(alpha = 0.28f) else Color(0xCC0E1016),
                 textColor = if (isNorth) Color(0xFFFFB4B4) else Color.White
             )
         }
     }
 
-    // Minor circular horizon badges (22.5°, 67.5°, ...) — 22dp diameter (11dp radius)
-    val minorR = 11.dp.toPx()
+    // Minor circular horizon badges (22.5°, 67.5°, ...) — 30dp diameter (15dp radius)
+    val minorR = 15.dp.toPx()
     MINOR_HORIZON_AZ.forEach { az ->
         val pt = SkyArProjection.projectOffset(az, 0f, basis, marginFactor = 0.08f)
         if (pt != null) {
@@ -116,8 +116,8 @@ internal fun DrawScope.drawAltAzDome(
                 secondaryText = null,
                 center = pt,
                 radiusPx = minorR,
-                borderColor = Color.White.copy(alpha = 0.18f),
-                bgColor = Color(0x990C0E13)
+                borderColor = Color.White.copy(alpha = 0.24f),
+                bgColor = Color(0xB80C0E13)
             )
         }
     }
@@ -133,10 +133,10 @@ internal fun DrawScope.drawAltAzDome(
                     measurer = measurer,
                     text = lbl,
                     center = pt,
-                    textColor = Color.White.copy(alpha = 0.72f),
-                    bgColor = Color(0x990C0E13),
-                    borderColor = Color.White.copy(alpha = 0.14f),
-                    fontSizeSp = 7.5f,
+                    textColor = Color.White.copy(alpha = 0.85f),
+                    bgColor = Color(0xB00C0E13),
+                    borderColor = Color.White.copy(alpha = 0.20f),
+                    fontSizeSp = 9.5f,
                     tracker = tracker,
                     preferUp = alt > 0f,
                     skipIfCrowded = true
@@ -147,19 +147,19 @@ internal fun DrawScope.drawAltAzDome(
 
     // Zenith (+90°) and Nadir (-90°) markers
     SkyArProjection.projectOffset(0f, 90f, basis, marginFactor = 0.1f)?.let { zp ->
-        drawCircle(Color.White.copy(alpha = 0.55f), 5.dp.toPx(), zp, style = Stroke(1.2.dp.toPx()))
-        drawLine(Color.White.copy(alpha = 0.55f), zp + Offset(-8.dp.toPx(), 0f), zp + Offset(8.dp.toPx(), 0f), 1.dp.toPx())
-        drawLine(Color.White.copy(alpha = 0.55f), zp + Offset(0f, -8.dp.toPx()), zp + Offset(0f, 8.dp.toPx()), 1.dp.toPx())
-        drawHaloText(measurer, "ZENITH +90°", zp + Offset(0f, 14.dp.toPx()), Color.White.copy(alpha = 0.85f), 8.5f, tracker = tracker, skipIfCrowded = true)
+        drawCircle(Color.White.copy(alpha = 0.65f), 6.dp.toPx(), zp, style = Stroke(1.4.dp.toPx()))
+        drawLine(Color.White.copy(alpha = 0.65f), zp + Offset(-10.dp.toPx(), 0f), zp + Offset(10.dp.toPx(), 0f), 1.3.dp.toPx())
+        drawLine(Color.White.copy(alpha = 0.65f), zp + Offset(0f, -10.dp.toPx()), zp + Offset(0f, 10.dp.toPx()), 1.3.dp.toPx())
+        drawHaloText(measurer, "ZENITH +90°", zp + Offset(0f, 18.dp.toPx()), Color.White.copy(alpha = 0.92f), 11.5f, tracker = tracker, skipIfCrowded = true)
     }
     SkyArProjection.projectOffset(0f, -90f, basis, marginFactor = 0.1f)?.let { np ->
-        drawCircle(Color.White.copy(alpha = 0.32f), 5.dp.toPx(), np, style = Stroke(1.dp.toPx()))
-        drawHaloText(measurer, "NADIR -90°", np + Offset(0f, -14.dp.toPx()), Color.White.copy(alpha = 0.55f), 8f, tracker = tracker, preferUp = true, skipIfCrowded = true)
+        drawCircle(Color.White.copy(alpha = 0.40f), 6.dp.toPx(), np, style = Stroke(1.3.dp.toPx()))
+        drawHaloText(measurer, "NADIR -90°", np + Offset(0f, -18.dp.toPx()), Color.White.copy(alpha = 0.72f), 11f, tracker = tracker, preferUp = true, skipIfCrowded = true)
     }
 }
 
 /**
- * Real Celestial Equatorial Grid (Cyan #38BDF8 @ 22% alpha):
+ * Real Celestial Equatorial Grid (Cyan #38BDF8 @ 24% alpha):
  * RA meridians every 2h & Dec circles (-60°, -30°, 0°, +30°, +60°) converging at real Celestial Poles.
  */
 internal fun DrawScope.drawEquatorialGrid(
@@ -168,15 +168,15 @@ internal fun DrawScope.drawEquatorialGrid(
     basis: CameraBasis3D,
     tracker: LabelRectTracker
 ) {
-    val gridColor = DomeEqCyan.copy(alpha = 0.22f)
-    val eqColor = DomeEqCyan.copy(alpha = 0.34f)
+    val gridColor = DomeEqCyan.copy(alpha = 0.24f)
+    val eqColor = DomeEqCyan.copy(alpha = 0.38f)
 
     scene.decCircles.forEach { (dec, coords) ->
         drawClippedSkyCurve(
             coords = coords,
             basis = basis,
             aboveColor = if (dec == 0) eqColor else gridColor,
-            aboveStrokePx = if (dec == 0) 1.2.dp.toPx() else 0.75.dp.toPx(),
+            aboveStrokePx = if (dec == 0) 1.6.dp.toPx() else 1.0.dp.toPx(),
             splitByHorizon = false,
             dashedAbove = dec != 0
         )
@@ -186,18 +186,18 @@ internal fun DrawScope.drawEquatorialGrid(
             coords = coords,
             basis = basis,
             aboveColor = gridColor,
-            aboveStrokePx = 0.75.dp.toPx(),
+            aboveStrokePx = 1.0.dp.toPx(),
             splitByHorizon = false,
             dashedAbove = false
         )
     }
 
     SkyArProjection.projectOffset(scene.northCelestialPole.azDeg, scene.northCelestialPole.altDeg, basis, 0.08f)?.let { p ->
-        drawCircle(DomeEqCyan.copy(alpha = 0.75f), 4.dp.toPx(), p, style = Stroke(1.2.dp.toPx()))
-        drawHaloText(measurer, "NCP", p + Offset(0f, -12.dp.toPx()), DomeEqCyan, 8.5f, tracker = tracker, preferUp = true, skipIfCrowded = true)
+        drawCircle(DomeEqCyan.copy(alpha = 0.85f), 5.dp.toPx(), p, style = Stroke(1.4.dp.toPx()))
+        drawHaloText(measurer, "NCP", p + Offset(0f, -16.dp.toPx()), DomeEqCyan, 11.5f, tracker = tracker, preferUp = true, skipIfCrowded = true)
     }
     SkyArProjection.projectOffset(scene.southCelestialPole.azDeg, scene.southCelestialPole.altDeg, basis, 0.08f)?.let { p ->
-        drawCircle(DomeEqCyan.copy(alpha = 0.55f), 4.dp.toPx(), p, style = Stroke(1.dp.toPx()))
-        drawHaloText(measurer, "SCP", p + Offset(0f, 12.dp.toPx()), DomeEqCyan.copy(alpha = 0.75f), 8.5f, tracker = tracker, skipIfCrowded = true)
+        drawCircle(DomeEqCyan.copy(alpha = 0.65f), 5.dp.toPx(), p, style = Stroke(1.2.dp.toPx()))
+        drawHaloText(measurer, "SCP", p + Offset(0f, 16.dp.toPx()), DomeEqCyan.copy(alpha = 0.82f), 11.5f, tracker = tracker, skipIfCrowded = true)
     }
 }
