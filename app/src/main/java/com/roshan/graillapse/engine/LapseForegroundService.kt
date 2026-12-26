@@ -196,5 +196,12 @@ class LapseForegroundService : Service() {
             val st = status.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
             return st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL
         }
+
+        fun readBatteryTempC(context: Context): Float {
+            val status = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                ?: return 0f
+            val tenths = status.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+            return if (tenths > 0) tenths / 10f else 0f
+        }
     }
 }

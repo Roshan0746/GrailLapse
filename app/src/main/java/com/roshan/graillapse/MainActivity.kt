@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -18,8 +19,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -38,10 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -85,6 +83,7 @@ import com.roshan.graillapse.ui.LaunchHubScreen
 import com.roshan.graillapse.ui.RemoteConnectScreen
 import com.roshan.graillapse.ui.SessionsLibraryScreen
 import com.roshan.graillapse.ui.SettingsScreen
+import com.roshan.graillapse.ui.SkyArScreen
 import com.roshan.graillapse.ui.SkyTimelineScreen
 import com.roshan.graillapse.ui.SplashScreen
 import com.roshan.graillapse.procam.ProCamMode
@@ -115,6 +114,7 @@ private sealed interface ScreenRoute {
     data object RemoteConnect : ScreenRoute
     data object Library : ScreenRoute
     data object SkyTimeline : ScreenRoute
+    data object SkyAr : ScreenRoute
     data object Settings : ScreenRoute
     data class ExportStudio(val session: SessionSummary) : ScreenRoute
 }
@@ -130,10 +130,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashHandler.install(this)
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        enableTrueFullScreenCamera()
+        enableDisplayCutoutLayout()
         enableHighRefreshRate()
 
         cameraController = Camera2Controller(this)
@@ -149,7 +152,7 @@ class MainActivity : ComponentActivity() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(GrailColors.Black)
+                        .background(Color(0xFF08080A))
                 ) {
                     GrailLapseRoot(
                         activity = this@MainActivity,
@@ -166,19 +169,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        enableTrueFullScreenCamera()
         enableHighRefreshRate()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            enableTrueFullScreenCamera()
             enableHighRefreshRate()
         }
     }
 
-    private fun enableTrueFullScreenCamera() {
+    private fun enableDisplayCutoutLayout() {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 window.attributes = window.attributes.apply {
@@ -189,10 +190,6 @@ class MainActivity : ComponentActivity() {
                     layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
             }
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -378,6 +375,8 @@ private fun GrailLapseRoot(
 
     val liveLuma by cameraController.liveLuma.collectAsState()
     val liveHistogram by cameraController.liveHistogram.collectAsState()
+    val liveRgbHistogram by cameraController.liveRgbHistogram.collectAsState()
+    val isWbLocked by cameraController.isWbLockedFlow.collectAsState()
     val actualFocusDiopters by cameraController.actualFocusDiopters.collectAsState()
     val liveAutoExposureNs by cameraController.liveExposureNs.collectAsState()
     val liveAutoIso by cameraController.liveIso.collectAsState()
@@ -407,10 +406,13 @@ private fun GrailLapseRoot(
                 exportJob?.cancel()
                 route = ScreenRoute.Library
             }
+            is ScreenRoute.ProCamCapture -> route = ScreenRoute.ProCamHub
+            is ScreenRoute.ProCamHub -> route = ScreenRoute.Hub
             is ScreenRoute.RemoteConnect -> route = ScreenRoute.Hub
             is ScreenRoute.Setup -> route = ScreenRoute.Hub
             is ScreenRoute.Library -> route = ScreenRoute.Hub
             is ScreenRoute.SkyTimeline -> route = ScreenRoute.Hub
+            is ScreenRoute.SkyAr -> route = ScreenRoute.Hub
             is ScreenRoute.Settings -> route = ScreenRoute.Hub
             is ScreenRoute.ActiveCapture -> {
                 runtimeState = runtimeState.copy(statusMessage = "Use STOP & SAVE (tap twice) to end shoot")
@@ -490,6 +492,7 @@ private fun GrailLapseRoot(
             elapsedMs = 0L,
             outliersRejected = 0,
             batteryPercent = LapseForegroundService.readBatteryPercent(activity),
+            batteryTempC = LapseForegroundService.readBatteryTempC(activity),
             isCharging = LapseForegroundService.isCharging(activity),
             freeStorageMb = sessionStore.freeStorageMb(),
             lumaHistory = emptyList(),
@@ -562,6 +565,7 @@ private fun GrailLapseRoot(
                     }
 
                     val bat = LapseForegroundService.readBatteryPercent(activity)
+                    val tempC = LapseForegroundService.readBatteryTempC(activity)
                     val chargingNow = LapseForegroundService.isCharging(activity)
                     if (wasCharging && !chargingNow) chargerDropped = true
                     if (chargingNow) chargerDropped = false
@@ -571,6 +575,7 @@ private fun GrailLapseRoot(
                         runtimeState = runtimeState.copy(
                             fsmState = CaptureFsmState.COMPLETED,
                             batteryPercent = bat,
+                            batteryTempC = tempC,
                             freeStorageMb = freeMb,
                             statusMessage = if (bat < 5) "Low battery (<5%) — safe stop." else "Low storage (<500MB) — safe stop."
                         )
@@ -584,6 +589,7 @@ private fun GrailLapseRoot(
                         runtimeState = runtimeState.copy(
                             fsmState = CaptureFsmState.PAUSED,
                             batteryPercent = bat,
+                            batteryTempC = tempC,
                             freeStorageMb = freeMb,
                             statusMessage = "Paused. Tap RESUME to continue."
                         )
@@ -599,6 +605,7 @@ private fun GrailLapseRoot(
                                 nextShotInMs = remMs,
                                 elapsedMs = SystemClock.elapsedRealtime() - startedAtMs,
                                 batteryPercent = bat,
+                                batteryTempC = tempC,
                                 isCharging = chargingNow,
                                 chargerDropped = chargerDropped,
                                 freeStorageMb = freeMb
@@ -942,27 +949,32 @@ private fun GrailLapseRoot(
     AstroRedLightWrapper(enabled = astroRedMode) {
     AnimatedContent(
         targetState = route,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF08080A)),
         transitionSpec = {
             val forward = when {
                 initialState is ScreenRoute.Splash -> true
                 targetState is ScreenRoute.Hub -> false
                 initialState is ScreenRoute.Hub -> true
+                initialState is ScreenRoute.ProCamHub && targetState is ScreenRoute.ProCamCapture -> true
+                initialState is ScreenRoute.ProCamCapture && targetState is ScreenRoute.ProCamHub -> false
                 initialState is ScreenRoute.Library && targetState is ScreenRoute.ExportStudio -> true
                 initialState is ScreenRoute.ExportStudio && targetState is ScreenRoute.Library -> false
                 else -> true
             }
             val enterSlide = if (forward) {
-                slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 10 }
+                slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 18 }
             } else {
-                slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it / 10 }
+                slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 18 }
             }
             val exitSlide = if (forward) {
-                slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 12 }
+                slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it / 24 }
             } else {
-                slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 12 }
+                slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { it / 24 }
             }
-            (enterSlide + fadeIn(tween(280, easing = FastOutSlowInEasing)) + scaleIn(tween(300, easing = FastOutSlowInEasing), initialScale = 0.97f)) togetherWith
-                (exitSlide + fadeOut(tween(180)) + scaleOut(tween(220), targetScale = 0.985f))
+            (enterSlide + fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                (exitSlide + fadeOut(tween(180, easing = FastOutSlowInEasing)))
         },
         label = "screenTransition"
     ) { current ->
@@ -1016,6 +1028,7 @@ private fun GrailLapseRoot(
                         skySnapshot = SolarEphemeris.computeNow(activity)
                         route = ScreenRoute.SkyTimeline
                     },
+                    onOpenSkyAr = { route = ScreenRoute.SkyAr },
                     astroRedMode = astroRedMode,
                     onToggleAstroRedMode = toggleAstroRedMode,
                     incompleteSession = incompleteSession,
@@ -1107,6 +1120,8 @@ private fun GrailLapseRoot(
                     config = config,
                     liveLuma = liveLuma,
                     liveHistogram = liveHistogram,
+                    liveRgbHistogram = liveRgbHistogram,
+                    onToggleRgbHistogram = { cameraController.setRgbHistogramEnabled(it) },
                     actualFocusDiopters = actualFocusDiopters,
                     liveAutoExposureNs = liveAutoExposureNs,
                     liveAutoIso = liveAutoIso,
@@ -1125,6 +1140,9 @@ private fun GrailLapseRoot(
                     onResetAutoExposure = {
                         cameraController.setAutoExposure(true)
                     },
+                    isWbLocked = isWbLocked,
+                    onLockLiveWb = { cameraController.lockLiveWhiteBalance() },
+                    onUnlockAutoWb = { cameraController.unlockAutoWhiteBalance() },
                     rollDegrees = rollDegrees,
                     tripodBumped = tripodBumped,
                     thermalLevel = thermalLevel,
@@ -1181,7 +1199,7 @@ private fun GrailLapseRoot(
                         )
                     },
                     onSetWhiteBalance = { kelvin ->
-                        config = config.copy(wbKelvin = kelvin, awbLocked = kelvin == 0)
+                        config = config.copy(wbKelvin = kelvin, awbLocked = kelvin in 2500..8500)
                         cameraController.setWhiteBalanceKelvin(kelvin)
                     },
                     onOpenHome = { route = ScreenRoute.Hub },
@@ -1289,6 +1307,23 @@ private fun GrailLapseRoot(
                     snapshot = skySnapshot,
                     isRefreshingLoc = isRefreshingLoc,
                     onRefreshLocation = { requestOrRefreshLocation() },
+                    onOpenSkyAr = { route = ScreenRoute.SkyAr },
+                    onBack = { route = ScreenRoute.Hub }
+                )
+            }
+
+            is ScreenRoute.SkyAr -> {
+                SkyArScreen(
+                    cameraController = cameraController,
+                    selectedLens = selectedLens,
+                    initialAzimuthOffsetDeg = appSettings.skyArAzimuthOffsetDeg,
+                    hasCameraPermission = hasCameraPerm,
+                    onRequestPermission = { permLauncher.launch(arrayOf(Manifest.permission.CAMERA)) },
+                    onSaveAzimuthOffset = { offsetDeg ->
+                        val updated = appSettings.copy(skyArAzimuthOffsetDeg = offsetDeg)
+                        appSettings = updated
+                        appSettingsStore.save(updated)
+                    },
                     onBack = { route = ScreenRoute.Hub }
                 )
             }
@@ -1333,6 +1368,7 @@ private fun GrailLapseRoot(
                         horizonSensor.resetCalibration()
                         horizonSensor.bumpThresholdDeg = fresh.bumpThresholdDeg
                     },
+                    onOpenSkyAr = { route = ScreenRoute.SkyAr },
                     onBack = { route = ScreenRoute.Hub }
                 )
             }

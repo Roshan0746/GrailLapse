@@ -41,8 +41,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import com.roshan.graillapse.ui.components.ExportProxyPreviewSheet
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -141,6 +143,7 @@ fun ExportStudioScreen(
     var activeTab by remember { mutableStateOf(ExportStudioTab.VIDEO) }
     var scrubIndex by remember(frameFiles.size) { mutableIntStateOf(0) }
     var showOriginalPreview by remember { mutableStateOf(false) }
+    var proxyPreviewOpen by remember { mutableStateOf(false) }
     val previewFile = frameFiles.getOrNull(scrubIndex.coerceIn(0, (frameFiles.size - 1).coerceAtLeast(0)))
 
     val previewBitmap = produceState<ImageBitmap?>(initialValue = null, key1 = previewFile?.absolutePath) {
@@ -267,14 +270,29 @@ fun ExportStudioScreen(
             val enabled = frameFiles.isNotEmpty()
             if (activeTab == ExportStudioTab.VIDEO) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryStudioButton(
-                        icon = Icons.Default.MovieCreation,
-                        label = "EXPORT ${settings.fps}FPS ${settings.resolution.label} VIDEO",
-                        enabled = enabled,
-                        bgColor = ExpVermilion,
-                        borderColor = Color.Transparent,
-                        onClick = onStartExport
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PrimaryStudioButton(
+                            icon = Icons.Default.PlayArrow,
+                            label = "PREVIEW",
+                            enabled = enabled,
+                            bgColor = ExpWell,
+                            borderColor = ExpBorderActive,
+                            modifier = Modifier.weight(0.45f),
+                            onClick = { proxyPreviewOpen = true }
+                        )
+                        PrimaryStudioButton(
+                            icon = Icons.Default.MovieCreation,
+                            label = "EXPORT ${settings.fps}FPS ${settings.resolution.label}",
+                            enabled = enabled,
+                            bgColor = ExpVermilion,
+                            borderColor = Color.Transparent,
+                            modifier = Modifier.weight(1f),
+                            onClick = onStartExport
+                        )
+                    }
                     PrimaryStudioButton(
                         icon = Icons.Default.AutoAwesome,
                         label = "ADD TO BACKGROUND EXPORT QUEUE",
@@ -318,65 +336,76 @@ fun ExportStudioScreen(
         Spacer(modifier = Modifier.height(12.dp))
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ExpChassis)
-            .displayCutoutPadding()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = if (isLandscape) 8.dp else 12.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 12.dp)
-    ) {
-        // Pinned header — never clipped by scroll or camera cutout
-        ExportHeader(
-            sessionName = session.name,
-            frameCount = frameFiles.size,
-            fgFrameCount = fgFrameCount,
-            badgeText = badgeDuration,
-            onBack = onBack
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ExpChassis)
+                .displayCutoutPadding()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = if (isLandscape) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 12.dp)
+        ) {
+            // Pinned header — never clipped by scroll or camera cutout
+            ExportHeader(
+                sessionName = session.name,
+                frameCount = frameFiles.size,
+                fgFrameCount = fgFrameCount,
+                badgeText = badgeDuration,
+                onBack = onBack
+            )
 
-        if (isLandscape) {
-            Row(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1.05f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (isLandscape) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    previewWellContent()
+                    Column(
+                        modifier = Modifier.weight(1.05f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        previewWellContent()
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1.0f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ExportModeTabs(
+                            activeTab = activeTab,
+                            onSelect = { activeTab = it }
+                        )
+                        controlsContent()
+                    }
                 }
+            } else {
                 Column(
                     modifier = Modifier
-                        .weight(1.0f)
-                        .fillMaxHeight()
+                        .fillMaxWidth()
+                        .weight(1f)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ExportModeTabs(
                         activeTab = activeTab,
                         onSelect = { activeTab = it }
                     )
+                    previewWellContent()
                     controlsContent()
                 }
             }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ExportModeTabs(
-                    activeTab = activeTab,
-                    onSelect = { activeTab = it }
-                )
-                previewWellContent()
-                controlsContent()
-            }
+        }
+
+        if (proxyPreviewOpen) {
+            ExportProxyPreviewSheet(
+                sessionId = session.sessionId,
+                frameFiles = frameFiles,
+                settings = settings,
+                onDismiss = { proxyPreviewOpen = false }
+            )
         }
     }
 }
@@ -1123,11 +1152,11 @@ private fun PrimaryStudioButton(
     enabled: Boolean,
     bgColor: Color,
     borderColor: Color,
+    modifier: Modifier = Modifier.fillMaxWidth(),
     onClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .height(54.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(999.dp))

@@ -58,67 +58,67 @@ import kotlin.math.sin
  */
 @Composable
 fun SplashScreen(onFinished: () -> Unit) {
-    var started by remember { mutableStateOf(false) }
+    var started by remember { mutableStateOf(true) }
     var exiting by remember { mutableStateOf(false) }
 
     val smoothOut = remember { CubicBezierEasing(0.18f, 1f, 0.30f, 1f) }
 
     val irisScale by animateFloatAsState(
-        targetValue = if (exiting) 1.12f else if (started) 1f else 0.66f,
-        animationSpec = tween(durationMillis = if (exiting) 220 else 680, easing = smoothOut),
+        targetValue = if (exiting) 1.06f else if (started) 1f else 0.88f,
+        animationSpec = tween(durationMillis = if (exiting) 140 else 300, easing = smoothOut),
         label = "irisScale"
     )
     val outerRingRotate by animateFloatAsState(
-        targetValue = if (started) 0f else -70f,
-        animationSpec = tween(durationMillis = 820, easing = smoothOut),
+        targetValue = if (started) 0f else -28f,
+        animationSpec = tween(durationMillis = 340, easing = smoothOut),
         label = "outerRingRotate"
     )
     val innerIrisRotate by animateFloatAsState(
-        targetValue = if (started) 0f else 54f,
-        animationSpec = tween(durationMillis = 760, easing = smoothOut),
+        targetValue = if (started) 0f else 22f,
+        animationSpec = tween(durationMillis = 320, easing = smoothOut),
         label = "innerIrisRotate"
     )
     val arcSweep by animateFloatAsState(
-        targetValue = if (started) 156f else 0f,
-        animationSpec = tween(durationMillis = 780, delayMillis = 60, easing = smoothOut),
+        targetValue = if (started) 156f else 72f,
+        animationSpec = tween(durationMillis = 300, easing = smoothOut),
         label = "arcSweep"
     )
     val auraAlpha by animateFloatAsState(
-        targetValue = if (exiting) 0f else if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = if (exiting) 200 else 720, easing = FastOutSlowInEasing),
+        targetValue = if (exiting) 0f else 1f,
+        animationSpec = tween(durationMillis = if (exiting) 120 else 240, easing = FastOutSlowInEasing),
         label = "auraAlpha"
     )
     val wordAlpha by animateFloatAsState(
-        targetValue = if (exiting) 0f else if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = if (exiting) 180 else 560, delayMillis = if (exiting) 0 else 160, easing = FastOutSlowInEasing),
+        targetValue = if (exiting) 0f else 1f,
+        animationSpec = tween(durationMillis = if (exiting) 120 else 220, easing = FastOutSlowInEasing),
         label = "wordAlpha"
     )
     val wordShift by animateFloatAsState(
-        targetValue = if (exiting) -10f else if (started) 0f else 20f,
-        animationSpec = tween(durationMillis = if (exiting) 180 else 560, delayMillis = if (exiting) 0 else 160, easing = smoothOut),
+        targetValue = if (exiting) -6f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = smoothOut),
         label = "wordShift"
     )
     val trackingProgress by animateFloatAsState(
-        targetValue = if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = 680, delayMillis = 160, easing = smoothOut),
+        targetValue = if (started) 1f else 0.4f,
+        animationSpec = tween(durationMillis = 280, easing = smoothOut),
         label = "wordTracking"
     )
     val progress by animateFloatAsState(
-        targetValue = if (started) 1f else 0f,
-        animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
+        targetValue = if (started) 1f else 0.25f,
+        animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
         label = "bootProgress"
     )
     val screenAlpha by animateFloatAsState(
         targetValue = if (exiting) 0f else 1f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
         label = "screenAlpha"
     )
 
     LaunchedEffect(Unit) {
         started = true
-        delay(1060L)
+        delay(340L)
         exiting = true
-        delay(200L)
+        delay(130L)
         onFinished()
     }
 
@@ -129,7 +129,7 @@ fun SplashScreen(onFinished: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = screenAlpha }
-            .background(Color(0xFF0A0B0D))
+            .background(Color(0xFF08080A))
             .clickable { onFinished() },
         contentAlignment = Alignment.Center
     ) {

@@ -182,12 +182,25 @@ class Camera2Controller(private val context: Context) {
     private val latestAeExpNs = AtomicLong(0L)
     private val latestAeIso = AtomicInteger(0)
     private val lastAeUiEmitMs = AtomicLong(0L)
+    private val latestLiveWbGains = AtomicReference<RggbChannelVector?>(null)
+    @Volatile private var lockedLiveWbGains: RggbChannelVector? = null
+    private val _isWbLocked = MutableStateFlow(false)
+    val isWbLockedFlow: StateFlow<Boolean> = _isWbLocked.asStateFlow()
+    private val _wbKelvinFlow = MutableStateFlow(0)
+    val wbKelvinFlow: StateFlow<Int> = _wbKelvinFlow.asStateFlow()
 
     private fun recordLiveAeReading(result: TotalCaptureResult) {
         val exp = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: 0L
         val iso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: 0
         if (exp > 0L) latestAeExpNs.set(exp)
         if (iso > 0) latestAeIso.set(iso)
+
+        result.get(CaptureResult.COLOR_CORRECTION_GAINS)?.let { gains ->
+            if (gains.red > 0f && gains.greenEven > 0f && gains.blue > 0f) {
+                latestLiveWbGains.set(gains)
+            }
+        }
+
         if (exp <= 0L && iso <= 0) return
 
         val now = android.os.SystemClock.elapsedRealtime()
@@ -227,13 +240,50 @@ class Camera2Controller(private val context: Context) {
         return clampedExp to clampedIso
     }
 
+    /**
+     * Bumpless 1-tap White Balance Lock:
+     * Captures the active AWB RggbChannelVector from TotalCaptureResult and locks
+     * CONTROL_AWB_MODE_OFF + COLOR_CORRECTION_MODE_TRANSFORM_MATRIX with zero color jump.
+     */
+    fun lockLiveWhiteBalance(): Boolean {
+        val liveGains = lockedLiveWbGains ?: latestLiveWbGains.get() ?: return false
+        lockedLiveWbGains = liveGains
+        awbLocked = true
+        wbKelvin = 0
+        _wbKelvinFlow.value = 0
+        _isWbLocked.value = true
+        updatePreviewRequest()
+        return true
+    }
+
+    fun unlockAutoWhiteBalance() {
+        lockedLiveWbGains = null
+        awbLocked = false
+        wbKelvin = 0
+        _wbKelvinFlow.value = 0
+        _isWbLocked.value = false
+        updatePreviewRequest()
+    }
+
     fun setWhiteBalanceKelvin(kelvin: Int) {
-        wbKelvin = if (kelvin in 2800..8000) kelvin else 0
+        if (kelvin in 2500..8500) {
+            wbKelvin = kelvin
+            lockedLiveWbGains = null
+            awbLocked = true
+            _wbKelvinFlow.value = kelvin
+            _isWbLocked.value = true
+        } else {
+            wbKelvin = 0
+            lockedLiveWbGains = null
+            awbLocked = false
+            _wbKelvinFlow.value = 0
+            _isWbLocked.value = false
+        }
         updatePreviewRequest()
     }
 
     private fun kelvinToRggb(kelvin: Int): RggbChannelVector {
-        val temp = kelvin.coerceIn(2800, 8000) / 100.0
+        val temp = kelvin.coerceIn(2500, 8500) / 100.0
         val r: Double
         val g: Double
         val b: Double
@@ -275,6 +325,15 @@ class Camera2Controller(private val context: Context) {
 
     private val _liveHistogram = MutableStateFlow(IntArray(24))
     val liveHistogram: StateFlow<IntArray> = _liveHistogram.asStateFlow()
+
+    private val _liveRgbHistogram = MutableStateFlow<RgbHistogramData?>(null)
+    val liveRgbHistogram: StateFlow<RgbHistogramData?> = _liveRgbHistogram.asStateFlow()
+    @Volatile private var rgbHistogramEnabled: Boolean = false
+
+    fun setRgbHistogramEnabled(enabled: Boolean) {
+        rgbHistogramEnabled = enabled
+        if (!enabled) _liveRgbHistogram.value = null
+    }
 
     private val _isOpen = MutableStateFlow(false)
     val isOpen: StateFlow<Boolean> = _isOpen.asStateFlow()
@@ -323,6 +382,10 @@ class Camera2Controller(private val context: Context) {
         latestAeExpNs.set(0L)
         latestAeIso.set(0)
         lastAeUiEmitMs.set(0L)
+        latestLiveWbGains.set(null)
+        lockedLiveWbGains = null
+        _isWbLocked.value = lockAwb || wbKelvin in 2500..8500
+        _wbKelvinFlow.value = wbKelvin
         _liveExposureNs.value = 0L
         _liveIso.value = 0
         currentExposureNs = exposureNs.coerceIn(lens.minExposureNs, lens.maxExposureNs)
@@ -375,7 +438,7 @@ class Camera2Controller(private val context: Context) {
                 val img = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
                 try {
                     val now = System.nanoTime()
-                    if (now - lastMeterTimestampNs.get() > 320_000_000L) {
+                    if (now - lastMeterTimestampNs.get() > 195_000_000L) {
                         lastMeterTimestampNs.set(now)
                         val reading = LumaMeter.measureTrimmedMeanY(img, sampleStep = 6, zone = meterZone)
                         if (kotlin.math.abs(reading.trimmedMeanY - _liveLuma.value) >= 1.5f) {
@@ -383,6 +446,11 @@ class Camera2Controller(private val context: Context) {
                         }
                         if (!reading.bins24.contentEquals(_liveHistogram.value)) {
                             _liveHistogram.value = reading.bins24
+                        }
+                        if (rgbHistogramEnabled) {
+                            LumaMeter.measureRgbHistogram(img, sampleStep = 8)?.let { rgbHist ->
+                                _liveRgbHistogram.value = rgbHist
+                            }
                         }
                     }
                 } finally {
@@ -484,8 +552,11 @@ class Camera2Controller(private val context: Context) {
         afAutoMode = false
         awbLocked = lockAwb
         if (wbKelvinOverride != null) {
-            wbKelvin = if (wbKelvinOverride in 2800..8000) wbKelvinOverride else 0
+            wbKelvin = if (wbKelvinOverride in 2500..8500) wbKelvinOverride else 0
+            lockedLiveWbGains = null
+            _wbKelvinFlow.value = wbKelvin
         }
+        _isWbLocked.value = lockAwb || wbKelvin in 2500..8500
         currentExposureNs = exposureNs.coerceIn(lens.minExposureNs, lens.maxExposureNs)
         currentIso = iso.coerceIn(lens.minIso, lens.maxIso)
         if (focusDiopters != null) {
@@ -501,6 +572,9 @@ class Camera2Controller(private val context: Context) {
         afAutoMode = true
         awbLocked = false
         wbKelvin = 0
+        lockedLiveWbGains = null
+        _wbKelvinFlow.value = 0
+        _isWbLocked.value = false
         updatePreviewRequest()
     }
 
@@ -723,10 +797,15 @@ class Camera2Controller(private val context: Context) {
         }
 
         val chars = characteristics
-        if (wbKelvin in 2800..8000) {
+        val customWbGains = when {
+            wbKelvin in 2500..8500 -> kelvinToRggb(wbKelvin)
+            lockedLiveWbGains != null -> lockedLiveWbGains
+            else -> null
+        }
+        if (customWbGains != null) {
             builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
             builder.set(CaptureRequest.COLOR_CORRECTION_MODE, CaptureRequest.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX)
-            builder.set(CaptureRequest.COLOR_CORRECTION_GAINS, kelvinToRggb(wbKelvin))
+            builder.set(CaptureRequest.COLOR_CORRECTION_GAINS, customWbGains)
         } else {
             // Keep AWB unlocked in live preview so it converges immediately to indoor/sky light
             // instead of freezing the raw uncalibrated green tint from frame 0.

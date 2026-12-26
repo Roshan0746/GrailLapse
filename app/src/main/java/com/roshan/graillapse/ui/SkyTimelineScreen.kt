@@ -76,6 +76,7 @@ fun SkyTimelineScreen(
     snapshot: SkySnapshot,
     isRefreshingLoc: Boolean = false,
     onRefreshLocation: (() -> Unit)? = null,
+    onOpenSkyAr: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val pulseInf = rememberInfiniteTransition(label = "nowPulse")
@@ -102,6 +103,7 @@ fun SkyTimelineScreen(
             phaseLabel = snapshot.phase.label,
             isRefreshingLoc = isRefreshingLoc,
             onRefreshLocation = onRefreshLocation,
+            onOpenSkyAr = onOpenSkyAr,
             onBack = onBack
         )
 
@@ -125,6 +127,7 @@ private fun TimelineHeader(
     phaseLabel: String,
     isRefreshingLoc: Boolean,
     onRefreshLocation: (() -> Unit)?,
+    onOpenSkyAr: () -> Unit,
     onBack: () -> Unit
 ) {
     Row(
@@ -174,6 +177,22 @@ private fun TimelineHeader(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(TlAmber.copy(alpha = 0.20f))
+                    .border(1.dp, TlAmber.copy(alpha = 0.70f), CircleShape)
+                    .bouncyClick(pressedScale = 0.92f, onClick = onOpenSkyAr)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = "SKY AR",
+                    fontFamily = GeistMono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    color = TlAmber
+                )
+            }
             if (onRefreshLocation != null) {
                 Box(
                     modifier = Modifier

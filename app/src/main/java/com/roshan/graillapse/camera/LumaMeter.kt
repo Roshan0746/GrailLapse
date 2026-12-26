@@ -16,6 +16,13 @@ data class LumaReading(
     val lowClipPct: Float = 0f
 )
 
+data class RgbHistogramData(
+    val r32: FloatArray,
+    val g32: FloatArray,
+    val b32: FloatArray,
+    val luma32: FloatArray
+)
+
 /**
  * Fast histogram-based trimmed-mean luminance + Zebra highlight/shadow clip meter.
  * - Drops top 15% & bottom 15% for stable trimmed mean luminance
@@ -162,5 +169,87 @@ object LumaMeter {
 
         val mean = if (accumulated > 0) sum.toFloat() / accumulated.toFloat() else 0f
         return LumaReading(mean, bins24, highClipPct, lowClipPct)
+    }
+
+    /**
+     * Lightweight 32-bin normalized R, G, B, and Luma histogram computed off-main-thread
+     * from a YUV_420_888 preview/analysis buffer.
+     */
+    fun measureRgbHistogram(image: Image, sampleStep: Int = 8): RgbHistogramData? {
+        val planes = image.planes
+        if (planes.size < 3) return null
+        val yPlane = planes[0]
+        val uPlane = planes[1]
+        val vPlane = planes[2]
+
+        val w = image.width
+        val h = image.height
+        if (w <= 0 || h <= 0) return null
+
+        val yBuf = yPlane.buffer.duplicate()
+        val uBuf = uPlane.buffer.duplicate()
+        val vBuf = vPlane.buffer.duplicate()
+
+        val yRowStride = yPlane.rowStride
+        val yPixelStride = yPlane.pixelStride
+        val uRowStride = uPlane.rowStride
+        val uPixelStride = uPlane.pixelStride
+        val vRowStride = vPlane.rowStride
+        val vPixelStride = vPlane.pixelStride
+
+        val yCap = yBuf.limit()
+        val uCap = uBuf.limit()
+        val vCap = vBuf.limit()
+
+        val step = sampleStep.coerceAtLeast(4)
+        val rBins = IntArray(32)
+        val gBins = IntArray(32)
+        val bBins = IntArray(32)
+        val lBins = IntArray(32)
+
+        var yRow = 0
+        while (yRow < h) {
+            val yBase = yRow * yRowStride
+            val uvRow = yRow ushr 1
+            val uBase = uvRow * uRowStride
+            val vBase = uvRow * vRowStride
+
+            var x = 0
+            while (x < w) {
+                val yIdx = yBase + x * yPixelStride
+                val uvCol = x ushr 1
+                val uIdx = uBase + uvCol * uPixelStride
+                val vIdx = vBase + uvCol * vPixelStride
+                if (yIdx in 0 until yCap && uIdx in 0 until uCap && vIdx in 0 until vCap) {
+                    val yv = yBuf.get(yIdx).toInt() and 0xFF
+                    val uv = (uBuf.get(uIdx).toInt() and 0xFF) - 128
+                    val vv = (vBuf.get(vIdx).toInt() and 0xFF) - 128
+
+                    val r = (yv + ((1436 * vv) shr 10)).coerceIn(0, 255)
+                    val g = (yv - ((352 * uv + 731 * vv) shr 10)).coerceIn(0, 255)
+                    val b = (yv + ((1815 * uv) shr 10)).coerceIn(0, 255)
+
+                    rBins[r ushr 3]++
+                    gBins[g ushr 3]++
+                    bBins[b ushr 3]++
+                    lBins[yv ushr 3]++
+                }
+                x += step
+            }
+            yRow += step
+        }
+
+        val maxBin = maxOf(
+            rBins.maxOrNull() ?: 1,
+            gBins.maxOrNull() ?: 1,
+            bBins.maxOrNull() ?: 1,
+            lBins.maxOrNull() ?: 1
+        ).coerceAtLeast(1).toFloat()
+
+        val rNorm = FloatArray(32) { (rBins[it] / maxBin).coerceIn(0f, 1f) }
+        val gNorm = FloatArray(32) { (gBins[it] / maxBin).coerceIn(0f, 1f) }
+        val bNorm = FloatArray(32) { (bBins[it] / maxBin).coerceIn(0f, 1f) }
+        val lNorm = FloatArray(32) { (lBins[it] / maxBin).coerceIn(0f, 1f) }
+        return RgbHistogramData(rNorm, gNorm, bNorm, lNorm)
     }
 }

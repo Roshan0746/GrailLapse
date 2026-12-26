@@ -14,6 +14,7 @@ import android.util.LruCache
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.exifinterface.media.ExifInterface
 import com.roshan.graillapse.R
@@ -365,7 +366,12 @@ object ProCamSaveHelper {
  * pre-decoded in RGB_565 (inScaled = false) so LazyColumn scroll hits zero decode jank.
  */
 object ProCamDrawableCache {
-    private val cache = LruCache<Int, ImageBitmap>(14)
+    private const val MAX_CACHE_BYTES = 18 * 1024 * 1024
+    private val cache = object : LruCache<Int, ImageBitmap>(MAX_CACHE_BYTES) {
+        override fun sizeOf(key: Int, value: ImageBitmap): Int {
+            return value.asAndroidBitmap().allocationByteCount.coerceAtLeast(1)
+        }
+    }
 
     fun get(resId: Int): ImageBitmap? = cache.get(resId)
 

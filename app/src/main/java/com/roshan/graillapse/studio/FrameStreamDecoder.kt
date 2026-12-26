@@ -102,6 +102,29 @@ object FrameStreamDecoder {
         return applyRotation(raw, rotation)
     }
 
+    fun decodeProxyRgb565(file: File, maxEdge: Int = 720): Bitmap? {
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val rotation = readRotationDegrees(file)
+        val srcW = if (rotation == 90 || rotation == 270) bounds.outHeight else bounds.outWidth
+        val srcH = if (rotation == 90 || rotation == 270) bounds.outWidth else bounds.outHeight
+
+        var sample = 1
+        while (maxOf(srcW / sample, srcH / sample) > maxEdge * 1.4f) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+            inMutable = false
+        }
+        val raw = runCatching { BitmapFactory.decodeFile(file.absolutePath, opts) }.getOrNull() ?: return null
+        return applyRotation(raw, rotation)
+    }
+
     private fun applyRotation(raw: Bitmap, rotation: Int): Bitmap {
         if (rotation == 0) return raw
         val matrix = Matrix().apply { postRotate(rotation.toFloat()) }

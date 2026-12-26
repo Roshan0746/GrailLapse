@@ -18,7 +18,8 @@ data class AppSettings(
     val defaultExportRes: ExportResolution = ExportResolution.FHD_1080P,
     val defaultDeflickerStrength: Float = 0.70f,
     val defaultAdaptiveBlur: Boolean = true,
-    val horizonCalibrationDeg: Float = 0f
+    val horizonCalibrationDeg: Float = 0f,
+    val skyArAzimuthOffsetDeg: Float = 0f
 ) {
     val bumpThresholdDeg: Float
         get() = when (tripodBumpSensitivity) {
@@ -51,7 +52,8 @@ class AppSettingsStore(context: Context) {
             defaultExportRes = runCatching { ExportResolution.valueOf(resName) }.getOrDefault(ExportResolution.FHD_1080P),
             defaultDeflickerStrength = prefs.getFloat("default_deflicker_strength", 0.70f),
             defaultAdaptiveBlur = prefs.getBoolean("default_adaptive_blur", true),
-            horizonCalibrationDeg = prefs.getFloat("horizon_cal_deg", 0f)
+            horizonCalibrationDeg = prefs.getFloat("horizon_cal_deg", 0f),
+            skyArAzimuthOffsetDeg = prefs.getFloat("sky_ar_azimuth_offset", 0f)
         )
     }
 
@@ -73,6 +75,7 @@ class AppSettingsStore(context: Context) {
             .putFloat("default_deflicker_strength", settings.defaultDeflickerStrength)
             .putBoolean("default_adaptive_blur", settings.defaultAdaptiveBlur)
             .putFloat("horizon_cal_deg", settings.horizonCalibrationDeg)
+            .putFloat("sky_ar_azimuth_offset", settings.skyArAzimuthOffsetDeg)
             .apply()
     }
 

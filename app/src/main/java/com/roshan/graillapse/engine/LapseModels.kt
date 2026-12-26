@@ -171,6 +171,7 @@ data class RuntimeState(
     val nextShotInMs: Long = 0L,
     val elapsedMs: Long = 0L,
     val batteryPercent: Int = 100,
+    val batteryTempC: Float = 0f,
     val isCharging: Boolean = false,
     val chargerDropped: Boolean = false,
     val freeStorageMb: Long = 0L,

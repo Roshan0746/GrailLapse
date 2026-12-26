@@ -27,7 +27,7 @@ import kotlin.math.pow
  * - Aspect crop (16:9 / 9:16 / Original) + smooth Ken Burns zoom
  */
 class GlRendererPipeline(
-    private val inputSurface: Surface,
+    private val inputSurface: Surface?,
     private val outputWidth: Int,
     private val outputHeight: Int
 ) {
@@ -71,15 +71,27 @@ class GlRendererPipeline(
         val version = IntArray(2)
         check(EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) { "Unable to init EGL14" }
 
-        val attribList = intArrayOf(
-            EGL14.EGL_RED_SIZE, 8,
-            EGL14.EGL_GREEN_SIZE, 8,
-            EGL14.EGL_BLUE_SIZE, 8,
-            EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
-            EGLExt.EGL_RECORDABLE_ANDROID, 1,
-            EGL14.EGL_NONE
-        )
+        val attribList = if (inputSurface != null) {
+            intArrayOf(
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+                EGLExt.EGL_RECORDABLE_ANDROID, 1,
+                EGL14.EGL_NONE
+            )
+        } else {
+            intArrayOf(
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+                EGL14.EGL_NONE
+            )
+        }
 
         val configs = arrayOfNulls<EGLConfig>(1)
         val numConfigs = IntArray(1)
@@ -92,9 +104,17 @@ class GlRendererPipeline(
         eglContext = EGL14.eglCreateContext(eglDisplay, configs[0], EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
         check(eglContext != EGL14.EGL_NO_CONTEXT) { "Failed to create EGL3 context" }
 
-        val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
-        eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, configs[0], inputSurface, surfaceAttribs, 0)
-        check(eglSurface != EGL14.EGL_NO_SURFACE) { "Failed to create EGL window surface" }
+        eglSurface = if (inputSurface != null) {
+            EGL14.eglCreateWindowSurface(eglDisplay, configs[0], inputSurface, intArrayOf(EGL14.EGL_NONE), 0)
+        } else {
+            val pbAttribs = intArrayOf(
+                EGL14.EGL_WIDTH, outputWidth,
+                EGL14.EGL_HEIGHT, outputHeight,
+                EGL14.EGL_NONE
+            )
+            EGL14.eglCreatePbufferSurface(eglDisplay, configs[0], pbAttribs, 0)
+        }
+        check(eglSurface != EGL14.EGL_NO_SURFACE) { "Failed to create EGL surface" }
 
         check(EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) { "eglMakeCurrent failed" }
     }
@@ -265,10 +285,59 @@ class GlRendererPipeline(
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glBindVertexArray(0)
 
-        EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeNs)
-        EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+        if (inputSurface != null) {
+            EGLExt.eglPresentationTimeANDROID(eglDisplay, eglSurface, presentationTimeNs)
+            EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+        } else {
+            GLES30.glFinish()
+        }
 
         useAAsPrev = !useAAsPrev
+    }
+
+    fun renderProxyBitmap(
+        bitmap: Bitmap,
+        deflickerEv: Float,
+        settings: ExportSettings,
+        normalizedProgress: Float,
+        stabOffsetX: Float = 0f,
+        stabOffsetY: Float = 0f,
+        resetTrail: Boolean = false
+    ): Bitmap {
+        if (resetTrail) hasTrailSeed = false
+        renderFrame(
+            bitmap = bitmap,
+            deflickerEv = deflickerEv,
+            settings = settings,
+            normalizedProgress = normalizedProgress,
+            presentationTimeNs = 0L,
+            stabOffsetX = stabOffsetX,
+            stabOffsetY = stabOffsetY
+        )
+        val buf = ByteBuffer.allocateDirect(outputWidth * outputHeight * 4).order(ByteOrder.nativeOrder())
+        buf.position(0)
+        GLES30.glReadPixels(0, 0, outputWidth, outputHeight, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        buf.rewind()
+
+        val rgba = ByteArray(outputWidth * outputHeight * 4)
+        buf.get(rgba)
+
+        val outPixels = IntArray(outputWidth * outputHeight)
+        for (y in 0 until outputHeight) {
+            val srcRow = (outputHeight - 1 - y) * outputWidth
+            val dstRow = y * outputWidth
+            for (x in 0 until outputWidth) {
+                val bi = (srcRow + x) * 4
+                val r = rgba[bi].toInt() and 0xFF
+                val g = rgba[bi + 1].toInt() and 0xFF
+                val b = rgba[bi + 2].toInt() and 0xFF
+                outPixels[dstRow + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
+        val out8888 = Bitmap.createBitmap(outPixels, outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val out565 = out8888.copy(Bitmap.Config.RGB_565, false)
+        out8888.recycle()
+        return out565
     }
 
     fun release() {

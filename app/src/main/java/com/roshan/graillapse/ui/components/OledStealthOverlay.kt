@@ -84,6 +84,7 @@ fun OledStealthOverlay(
     nextShotText: String = "--",
     nextShotFraction: Float = 0f,
     batteryText: String = "--",
+    tempText: String = "",
     isCharging: Boolean = false,
     storageText: String = "--",
     lateCountText: String = "0",
@@ -159,11 +160,6 @@ fun OledStealthOverlay(
             lp.screenBrightness = idleBrightness
             window.attributes = lp
         }
-        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        controller?.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(WindowInsetsCompat.Type.systemBars())
-
         onDispose {
             if (window != null) {
                 val lp = window.attributes
@@ -189,7 +185,7 @@ fun OledStealthOverlay(
     var driftIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000L)
+            delay(15_000L)
             driftIndex = (driftIndex + 1) % driftPositions.size
         }
     }
@@ -238,7 +234,7 @@ fun OledStealthOverlay(
         contentAlignment = Alignment.Center
     ) {
         if (!expanded) {
-            // STATE 1: Pure #000000 drifting color-coded strip
+            // STATE 1: Pure #000000 drifting dim amber/mono strip (15s anti-burn-in drift)
             Column(
                 modifier = Modifier.offset { currentDrift },
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -259,32 +255,40 @@ fun OledStealthOverlay(
                         fontFamily = GeistMono,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFF5F5F7).copy(alpha = 0.72f),
+                        color = cAmber,
                         maxLines = 1
                     )
                     Text(
-                        text = "• $intervalText",
+                        text = "• $elapsedText",
                         fontFamily = GeistMono,
                         fontSize = 10.sp,
-                        color = cSky,
+                        color = cAmber.copy(alpha = 0.85f),
                         maxLines = 1
                     )
+                    if (tempText.isNotBlank()) {
+                        Text(
+                            text = "• $tempText",
+                            fontFamily = GeistMono,
+                            fontSize = 10.sp,
+                            color = cAmber.copy(alpha = 0.85f),
+                            maxLines = 1
+                        )
+                    }
                     Text(
                         text = if (isCharging) "• ⚡$batteryText" else "• $batteryText",
                         fontFamily = GeistMono,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = cBat,
-                        modifier = Modifier.alpha(if (isCharging) chargeAlpha else 1f),
+                        color = cAmber.copy(alpha = if (isCharging) chargeAlpha else 0.88f),
                         maxLines = 1
                     )
                 }
                 if (finishClockShort.isNotBlank() || clockShort.isNotBlank()) {
                     Text(
-                        text = "$clockShort  $finishClockShort",
+                        text = "$clockShort  $finishClockShort  •  2× TAP WAKE",
                         fontFamily = GeistMono,
                         fontSize = 8.5.sp,
-                        color = cViolet,
+                        color = cAmber.copy(alpha = 0.55f),
                         maxLines = 1
                     )
                 }

@@ -82,6 +82,7 @@ fun LaunchHubScreen(
     isRefreshingLoc: Boolean = false,
     onRefreshLocation: (() -> Unit)? = null,
     onOpenSkyTimeline: () -> Unit = {},
+    onOpenSkyAr: () -> Unit = {},
     astroRedMode: Boolean = false,
     onToggleAstroRedMode: () -> Unit = {},
     incompleteSession: SessionSummary? = null,
@@ -142,6 +143,32 @@ fun LaunchHubScreen(
                         onRefreshLocation = onRefreshLocation,
                         onClick = onOpenSkyTimeline
                     )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(HubWell)
+                        .border(1.dp, Color(0x55FF9F0A), RoundedCornerShape(18.dp))
+                        .bouncyClick(onClick = onOpenSkyAr)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Offline Sky AR", color = HubTextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("Sun • Moon • Milky Way Core + Gyro Hold", fontFamily = GeistMono, fontSize = 9.5.sp, color = HubTextMuted)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0x28FF9F0A))
+                            .border(1.dp, Color(0xFFFF9F0A), CircleShape)
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text("SKY AR →", fontFamily = GeistMono, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF9F0A))
+                    }
                 }
 
                 CaptureDeckCard(

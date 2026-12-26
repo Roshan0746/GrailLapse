@@ -361,6 +361,7 @@ fun ActiveCaptureScreen(
                 nextShotText = String.format(Locale.US, "%.1fs", state.nextShotInMs.coerceAtLeast(0L) / 1000f),
                 nextShotFraction = nextFrac,
                 batteryText = "${state.batteryPercent}%",
+                tempText = if (state.batteryTempC > 0f) String.format(Locale.US, "%.1f°C", state.batteryTempC) else "",
                 isCharging = state.isCharging,
                 storageText = storageLabel,
                 lateCountText = state.lateCount.toString(),
@@ -642,9 +643,9 @@ private fun CaptureEvDimDock(compact: Boolean, onNudgeEv: (Int) -> Unit, onDim: 
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.DarkMode, contentDescription = "Dim OLED", tint = CapAmber, modifier = Modifier.size(15.dp))
+            Icon(Icons.Default.DarkMode, contentDescription = "Blackout OLED", tint = CapAmber, modifier = Modifier.size(15.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("DIM", fontFamily = GeistMono, fontWeight = FontWeight.Bold, fontSize = 10.5.sp, color = CapTextPrimary)
+            Text("BLACKOUT", fontFamily = GeistMono, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = CapTextPrimary)
         }
         Row(
             modifier = Modifier

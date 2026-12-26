@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,6 +53,7 @@ import com.roshan.graillapse.BuildConfig
 import com.roshan.graillapse.engine.AppSettings
 import com.roshan.graillapse.engine.ExportCodec
 import com.roshan.graillapse.engine.ExportResolution
+import com.roshan.graillapse.ui.components.CalibrationGuideSheet
 import com.roshan.graillapse.ui.components.GrailCinemaSlider
 import com.roshan.graillapse.ui.components.GrailHairlineDivider
 import com.roshan.graillapse.ui.components.GrailHaptics
@@ -87,15 +89,19 @@ fun SettingsScreen(
     onResetHorizon: () -> Unit,
     onClearCache: () -> Unit,
     onResetAllSettings: () -> Unit,
+    onOpenSkyAr: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val view = LocalView.current
     var statusBanner by remember { mutableStateOf("") }
+    var arGuideOpen by remember { mutableStateOf(false) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(SetChassis)
+            .then(if (arGuideOpen) Modifier.blur(14.dp) else Modifier)
             .displayCutoutPadding()
             .statusBarsPadding()
             .navigationBarsPadding()
@@ -338,6 +344,15 @@ fun SettingsScreen(
                         statusBanner = "Horizon calibration reset to 0.0°"
                     }
                 }
+                GrailHairlineDivider()
+                SettingsActionButton(
+                    label = "SKY AR CALIBRATION GUIDE",
+                    color = SetSky,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (settings.hapticFeedbackEnabled) GrailHaptics.tick(view)
+                    arGuideOpen = true
+                }
             }
 
             // 5. Export Studio Defaults
@@ -459,6 +474,24 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
         }
+    }
+    if (arGuideOpen) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.56f))
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CalibrationGuideSheet(
+                onOpenSkyAr = {
+                    arGuideOpen = false
+                    onOpenSkyAr()
+                },
+                onClose = { arGuideOpen = false }
+            )
+        }
+    }
     }
 }
 

@@ -116,10 +116,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.Path
 import com.roshan.graillapse.camera.CameraLensInfo
 import com.roshan.graillapse.camera.FocusPeakingEngine
 import com.roshan.graillapse.camera.ZebraExposureEngine
 import com.roshan.graillapse.camera.MeterZone
+import com.roshan.graillapse.camera.RgbHistogramData
 import com.roshan.graillapse.engine.DualZoneFgMode
 import com.roshan.graillapse.engine.ExposureFormat
 import com.roshan.graillapse.engine.LapsePreset
@@ -187,12 +189,17 @@ fun CaptureSetupScreen(
     config: SessionConfig,
     liveLuma: Float,
     liveHistogram: IntArray,
+    liveRgbHistogram: RgbHistogramData? = null,
+    onToggleRgbHistogram: (Boolean) -> Unit = {},
     actualFocusDiopters: Float = 0f,
     liveAutoExposureNs: Long = 0L,
     liveAutoIso: Int = 0,
     isAutoExposure: Boolean = true,
     onHandoffAutoToManual: () -> Boolean = { true },
     onResetAutoExposure: () -> Unit = {},
+    isWbLocked: Boolean = false,
+    onLockLiveWb: () -> Boolean = { false },
+    onUnlockAutoWb: () -> Unit = {},
     rollDegrees: Float,
     tripodBumped: Boolean,
     thermalLevel: ThermalStateLevel,
@@ -239,6 +246,8 @@ fun CaptureSetupScreen(
     var activeCamTab by remember { mutableStateOf(CameraParamTab.SHUTTER) }
     var afAutoMode by remember { mutableStateOf(true) }
     var histoVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(histoVisible) { onToggleRgbHistogram(histoVisible) }
+    DisposableEffect(Unit) { onDispose { onToggleRgbHistogram(false) } }
     var zebraOn by remember { mutableStateOf(false) }
     var zebraBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var zebraOverPct by remember { mutableStateOf(0f) }
@@ -919,8 +928,12 @@ fun CaptureSetupScreen(
                     }
                 }
                 CameraParamTab.WB -> {
-                    val wbDisplay = if (config.wbKelvin in 2800..8000) "${config.wbKelvin}K" else "AUTO WB"
-                    val wbSliderVal = if (config.wbKelvin in 2800..8000) config.wbKelvin.toFloat() else 5600f
+                    val wbDisplay = when {
+                        config.wbKelvin in 2500..8500 -> "${config.wbKelvin}K"
+                        isWbLocked -> "WB LOCKED"
+                        else -> "AUTO WB"
+                    }
+                    val wbSliderVal = if (config.wbKelvin in 2500..8500) config.wbKelvin.toFloat() else 5600f
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -928,15 +941,15 @@ fun CaptureSetupScreen(
                         SmoothTickRuler(
                             valueText = wbDisplay,
                             value = wbSliderVal,
-                            minValue = 2800f,
-                            maxValue = 8000f,
+                            minValue = 2500f,
+                            maxValue = 8500f,
                             accentColor = Color(0xFFF59E0B),
                             majorTickStep = 1000f,
                             minorTicksPerMajor = 5,
                             labelFormatter = { v -> "${(v / 1000f).toInt()}K" },
                             onValueChange = { v ->
-                                val k = ((v / 100f).toInt() * 100).coerceIn(2800, 8000)
-                                onUpdateConfig(config.copy(wbKelvin = k, awbLocked = false))
+                                val k = ((v / 100f).toInt() * 100).coerceIn(2500, 8500)
+                                onUpdateConfig(config.copy(wbKelvin = k, awbLocked = true, autoWbRamp = false))
                                 onSetWhiteBalance(k)
                             }
                         )
@@ -944,16 +957,39 @@ fun CaptureSetupScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            listOf(0 to "AWB", 3200 to "3200K", 4500 to "4500K", 5600 to "5600K").forEach { (k, lbl) ->
+                            GlassPill(
+                                text = if (isWbLocked && config.wbKelvin == 0) "LOCKED ✓" else "LOCK WB",
+                                active = isWbLocked && config.wbKelvin == 0,
+                                accent = Color(0xFF22C55E),
+                                heightDp = 26,
+                                modifier = Modifier.weight(1.1f),
+                                onClick = {
+                                    if (onLockLiveWb()) {
+                                        onUpdateConfig(config.copy(wbKelvin = 0, awbLocked = true, autoWbRamp = false))
+                                    }
+                                }
+                            )
+                            GlassPill(
+                                text = "AUTO",
+                                active = !config.autoWbRamp && !isWbLocked && config.wbKelvin == 0,
+                                accent = Color(0xFFF59E0B),
+                                heightDp = 26,
+                                modifier = Modifier.weight(0.85f),
+                                onClick = {
+                                    onUpdateConfig(config.copy(wbKelvin = 0, awbLocked = false, autoWbRamp = false))
+                                    onUnlockAutoWb()
+                                }
+                            )
+                            listOf(3200 to "3200K", 5600 to "5600K").forEach { (k, lbl) ->
                                 val active = !config.autoWbRamp && config.wbKelvin == k
                                 GlassPill(
                                     text = lbl,
                                     active = active,
                                     accent = Color(0xFFF59E0B),
                                     heightDp = 26,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(0.95f),
                                     onClick = {
-                                        onUpdateConfig(config.copy(wbKelvin = k, awbLocked = k == 0, autoWbRamp = false))
+                                        onUpdateConfig(config.copy(wbKelvin = k, awbLocked = true, autoWbRamp = false))
                                         onSetWhiteBalance(k)
                                     }
                                 )
@@ -963,7 +999,7 @@ fun CaptureSetupScreen(
                                 active = config.autoWbRamp,
                                 accent = Color(0xFF38BDF8),
                                 heightDp = 26,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(0.85f),
                                 onClick = {
                                     val next = !config.autoWbRamp
                                     onUpdateConfig(config.copy(autoWbRamp = next, awbLocked = false))
@@ -1315,32 +1351,6 @@ fun CaptureSetupScreen(
                 Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = flashAlpha)))
             }
 
-            // Conflict-free Center Tap-to-Preview Pill (auto-hides on MF/Loupe/Histo/Zebra/Peak & overlays)
-            val showCenterPreviewPill = !testPreviewOpen &&
-                !preShootConfirmOpen &&
-                !presetsOpen &&
-                !stealthOpen &&
-                activeCamTab != CameraParamTab.FOCUS &&
-                !focusZoomActive &&
-                !histoVisible &&
-                !zebraOn &&
-                !focusPeakingOn &&
-                (dirtySettings || (liveLuma < 28f && config.startExposureNs >= 500_000_000L))
-            AnimatedVisibility(
-                visible = showCenterPreviewPill,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .offset(y = 52.dp),
-                enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.92f),
-                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.94f)
-            ) {
-                TapToPreviewCenterPill(
-                    shutterLabel = if (isAutoExposure && liveAutoExposureNs <= 0L) "AUTO" else ExposureFormat.formatShutter(displayExpNs),
-                    iso = displayIso,
-                    onClick = triggerTestPreview
-                )
-            }
-
             // Star Focus Sharpness Meter HUD (live FWHM + Peak-Hold in MF mode)
             AnimatedVisibility(
                 visible = activeCamTab == CameraParamTab.FOCUS && !testPreviewOpen && !presetsOpen && !stealthOpen,
@@ -1427,60 +1437,19 @@ fun CaptureSetupScreen(
                 }
             }
 
-            // Live Pro Histogram Card (TopEnd inside Viewfinder)
+            // Live Pro RGB + Luma Histogram Card (TopEnd inside Viewfinder, collapsible)
             if (histoVisible) {
-                val bins = liveHistogram
-                val totalSum = bins.sum().toFloat().coerceAtLeast(1f)
-                val underPct = if (zebraOn) zebraUnderPct else (bins.take(4).sum() * 100f / totalSum)
-                val overPct = if (zebraOn) zebraOverPct else (bins.takeLast(4).sum() * 100f / totalSum)
-                val isOverWarn = overPct >= 2.0f
-                val isUnderWarn = underPct >= 10.0f
-                Column(
+                MiniRgbHistogramCard(
+                    lumaBins = liveHistogram,
+                    rgbHist = liveRgbHistogram,
+                    zebraOn = zebraOn,
+                    zebraOverPct = zebraOverPct,
+                    zebraUnderPct = zebraUnderPct,
+                    onCollapse = { histoVisible = false },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 10.dp, end = 10.dp)
-                        .width(164.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xCC0E0F11))
-                        .border(
-                            1.dp,
-                            when {
-                                isOverWarn -> Color(0xFFD62218)
-                                isUnderWarn -> Color(0xFF38BDF8)
-                                else -> Color.White.copy(alpha = 0.16f)
-                            },
-                            RoundedCornerShape(14.dp)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("LUMA", fontFamily = GeistMono, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.75f))
-                        Text(
-                            if (isOverWarn) "CLIP ${String.format(Locale.US, "%.1f%%", overPct)}" else "SAFE",
-                            fontFamily = GeistMono,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isOverWarn) Color(0xFFD62218) else Color(0xFF22C55E)
-                        )
-                    }
-                    Canvas(modifier = Modifier.fillMaxWidth().height(38.dp)) {
-                        val maxBin = (bins.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
-                        val bw = size.width / bins.size.coerceAtLeast(1)
-                        bins.forEachIndexed { idx, v ->
-                            val bh = (v / maxBin) * size.height
-                            drawRect(
-                                color = when {
-                                    idx >= bins.size - 4 -> Color(0xFFD62218)
-                                    idx < 4 -> Color(0xFF38BDF8)
-                                    else -> Color.White.copy(alpha = 0.80f)
-                                },
-                                topLeft = Offset(idx * bw, size.height - bh),
-                                size = androidx.compose.ui.geometry.Size(bw * 0.88f, bh)
-                            )
-                        }
-                    }
-                }
+                )
             }
 
             // Ultra-Clean Viewfinder Bottom Utility Bar (LAND/PORT, HISTO, ZEBRA | PEAK, Test)
@@ -1738,6 +1707,12 @@ fun CaptureSetupScreen(
         label = "modalScrimAlpha"
     )
 
+    val showDockPreviewChip = !testPreviewOpen &&
+        !preShootConfirmOpen &&
+        !presetsOpen &&
+        !stealthOpen &&
+        (dirtySettings || (liveLuma < 28f && config.startExposureNs >= 500_000_000L))
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1754,6 +1729,7 @@ fun CaptureSetupScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .displayCutoutPadding()
+                    .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -1767,10 +1743,22 @@ fun CaptureSetupScreen(
                 } else {
                     cameraPanel(Modifier.fillMaxWidth())
                 }
-                Box(
+                Column(
                     modifier = Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 2.dp),
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    AnimatedVisibility(
+                        visible = showDockPreviewChip,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120))
+                    ) {
+                        TapToPreviewCenterPill(
+                            shutterLabel = if (isAutoExposure && liveAutoExposureNs <= 0L) "AUTO" else ExposureFormat.formatShutter(displayExpNs),
+                            iso = displayIso,
+                            onClick = triggerTestPreview
+                        )
+                    }
                     ShutterButton(
                         ringColor = palette.shutterRing,
                         coreColor = palette.shutterCore,
@@ -1787,6 +1775,8 @@ fun CaptureSetupScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .displayCutoutPadding()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -1800,7 +1790,7 @@ fun CaptureSetupScreen(
 
                 Column(
                     modifier = Modifier.width(276.dp).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     middleSelectorRow()
@@ -1810,6 +1800,17 @@ fun CaptureSetupScreen(
                         } else {
                             cameraPanel(Modifier.fillMaxWidth())
                         }
+                    }
+                    AnimatedVisibility(
+                        visible = showDockPreviewChip,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(120))
+                    ) {
+                        TapToPreviewCenterPill(
+                            shutterLabel = if (isAutoExposure && liveAutoExposureNs <= 0L) "AUTO" else ExposureFormat.formatShutter(displayExpNs),
+                            iso = displayIso,
+                            onClick = triggerTestPreview
+                        )
                     }
                     ShutterButton(
                         ringColor = palette.shutterRing,
@@ -2538,4 +2539,108 @@ private fun AeStatusResetBar(
         }
     }
 }
+
+@Composable
+private fun MiniRgbHistogramCard(
+    lumaBins: IntArray,
+    rgbHist: RgbHistogramData?,
+    zebraOn: Boolean,
+    zebraOverPct: Float,
+    zebraUnderPct: Float,
+    onCollapse: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val totalSum = lumaBins.sum().toFloat().coerceAtLeast(1f)
+    val underPct = if (zebraOn) zebraUnderPct else (lumaBins.take(4).sum() * 100f / totalSum)
+    val overPct = if (zebraOn) zebraOverPct else (lumaBins.takeLast(4).sum() * 100f / totalSum)
+    val isOverWarn = overPct >= 2.0f
+    val isUnderWarn = underPct >= 10.0f
+
+    Column(
+        modifier = modifier
+            .width(172.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xC80C0D10))
+            .border(
+                1.dp,
+                when {
+                    isOverWarn -> Color(0xFFD62218)
+                    isUnderWarn -> Color(0xFF38BDF8)
+                    else -> Color.White.copy(alpha = 0.18f)
+                },
+                RoundedCornerShape(14.dp)
+            )
+            .bouncyClick(pressedScale = 0.96f, onClick = onCollapse)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (rgbHist != null) "RGB · Y" else "LUMA",
+                fontFamily = GeistMono,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White.copy(alpha = 0.80f)
+            )
+            Text(
+                text = if (isOverWarn) "CLIP ${String.format(Locale.US, "%.1f%%", overPct)} ×" else "SAFE ×",
+                fontFamily = GeistMono,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isOverWarn) Color(0xFFD62218) else Color(0xFF22C55E)
+            )
+        }
+        Canvas(modifier = Modifier.fillMaxWidth().height(42.dp)) {
+            if (rgbHist != null && rgbHist.luma32.size >= 32) {
+                val n = 32
+                val dx = size.width / (n - 1).toFloat()
+                val bw = size.width / n.toFloat()
+                for (i in 0 until n) {
+                    val lh = rgbHist.luma32[i].coerceIn(0f, 1f) * size.height
+                    drawRect(
+                        color = Color.White.copy(alpha = 0.24f),
+                        topLeft = Offset(i * bw, size.height - lh),
+                        size = androidx.compose.ui.geometry.Size(bw * 0.9f, lh)
+                    )
+                }
+                fun drawCurve(arr: FloatArray, strokeColor: Color) {
+                    val p = Path()
+                    for (i in 0 until n) {
+                        val x = i * dx
+                        val y = size.height - (arr[i].coerceIn(0f, 1f) * size.height)
+                        if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                    }
+                    drawPath(
+                        path = p,
+                        color = strokeColor,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx())
+                    )
+                }
+                drawCurve(rgbHist.r32, Color(0xFFEF4444).copy(alpha = 0.9f))
+                drawCurve(rgbHist.g32, Color(0xFF22C55E).copy(alpha = 0.9f))
+                drawCurve(rgbHist.b32, Color(0xFF38BDF8).copy(alpha = 0.9f))
+            } else {
+                val maxBin = (lumaBins.maxOrNull() ?: 1).coerceAtLeast(1).toFloat()
+                val bw = size.width / lumaBins.size.coerceAtLeast(1)
+                lumaBins.forEachIndexed { idx, v ->
+                    val bh = (v / maxBin) * size.height
+                    drawRect(
+                        color = when {
+                            idx >= lumaBins.size - 4 -> Color(0xFFD62218)
+                            idx < 4 -> Color(0xFF38BDF8)
+                            else -> Color.White.copy(alpha = 0.80f)
+                        },
+                        topLeft = Offset(idx * bw, size.height - bh),
+                        size = androidx.compose.ui.geometry.Size(bw * 0.88f, bh)
+                    )
+                }
+            }
+        }
+    }
+}
+
 

@@ -228,11 +228,11 @@ private fun ProCamModeFeedCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(PcWell)
-            .border(1.dp, PcBorder, RoundedCornerShape(22.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .border(1.dp, PcBorder, RoundedCornerShape(20.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         BeforeAfterWipeCard(
             beforeDrawable = mode.beforeDrawable,
@@ -269,20 +269,21 @@ private fun ProCamModeFeedCard(
             text = mode.shortBenefit,
             fontFamily = GeistSans,
             fontSize = 12.sp,
-            lineHeight = 17.sp,
+            lineHeight = 16.sp,
             color = PcMuted,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            MetaSpecChip("FRAMES", mode.framesSpec)
-            MetaSpecChip("TRIPOD", mode.tripodSpec)
-            MetaSpecChip("TIME", mode.timeSpec)
-        }
+        Text(
+            text = "${mode.framesSpec}  •  ${mode.tripodSpec}  •  ${mode.timeSpec}",
+            fontFamily = GeistMono,
+            fontSize = 10.sp,
+            letterSpacing = 0.3.sp,
+            color = PcMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -297,7 +298,7 @@ private fun ProCamModeFeedCard(
                         GrailHaptics.tick(view)
                         onOpenGuide()
                     }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -318,7 +319,7 @@ private fun ProCamModeFeedCard(
                         GrailHaptics.confirm(view)
                         onOpenCamera()
                     }
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -333,33 +334,5 @@ private fun ProCamModeFeedCard(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun MetaSpecChip(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(PcChassis)
-            .border(1.dp, PcBorder, RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            fontFamily = GeistSans,
-            fontSize = 8.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = PcMuted
-        )
-        Text(
-            text = value,
-            fontFamily = GeistMono,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            color = PcText
-        )
     }
 }
