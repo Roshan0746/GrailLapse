@@ -61,6 +61,7 @@ import com.roshan.graillapse.ui.components.GrailHaptics
 import com.roshan.graillapse.ui.components.bouncyClick
 import com.roshan.graillapse.ui.components.grailGlassChrome
 import com.roshan.graillapse.ui.components.grailSpecularCard
+import com.roshan.graillapse.ui.skyar.MoonScaleMode
 import com.roshan.graillapse.ui.theme.GeistMono
 import com.roshan.graillapse.ui.theme.GeistSans
 import java.text.SimpleDateFormat
@@ -120,6 +121,8 @@ fun SkyArScreen(
     var showSun by remember { mutableStateOf(true) }
     var showMoon by remember { mutableStateOf(true) }
     var showMw by remember { mutableStateOf(true) }
+    var showDome by remember { mutableStateOf(true) }
+    var moonScaleMode by remember { mutableStateOf(MoonScaleMode.VIEW) }
     var calibrateMode by remember { mutableStateOf(false) }
     var calTarget by remember { mutableStateOf(ArCalTarget.SUN) }
     var fineOffsetDeg by remember { mutableFloatStateOf(initialAzimuthOffsetDeg) }
@@ -175,6 +178,8 @@ fun SkyArScreen(
             showSun = showSun,
             showMoon = showMoon,
             showMilkyWay = showMw,
+            showDome = showDome,
+            moonScaleMode = moonScaleMode,
             calibrateMode = calibrateMode,
             onHorizontalScrubDeltaHours = { dh ->
                 scrubOffsetHours = (scrubOffsetHours + dh).coerceIn(-24f, 48f)
@@ -200,6 +205,7 @@ fun SkyArScreen(
                 showSun = showSun,
                 showMoon = showMoon,
                 showMw = showMw,
+                showDome = showDome,
                 onResetNow = {
                     baseNowMs = System.currentTimeMillis()
                     scrubOffsetHours = 0f
@@ -207,6 +213,7 @@ fun SkyArScreen(
                 onToggleSun = { showSun = !showSun },
                 onToggleMoon = { showMoon = !showMoon },
                 onToggleMw = { showMw = !showMw },
+                onToggleDome = { showDome = !showDome },
                 onOpenGuide = { guideOpen = true },
                 onBack = onBack
             )
@@ -214,6 +221,8 @@ fun SkyArScreen(
             SkyArBottomDock(
                 orientation = orientation,
                 scrubOffsetHours = scrubOffsetHours,
+                moonScaleMode = moonScaleMode,
+                onSelectMoonScale = { moonScaleMode = it },
                 calibrateMode = calibrateMode,
                 calTarget = calTarget,
                 fineOffsetDeg = fineOffsetDeg,
@@ -287,10 +296,12 @@ private fun SkyArTopHud(
     showSun: Boolean,
     showMoon: Boolean,
     showMw: Boolean,
+    showDome: Boolean,
     onResetNow: () -> Unit,
     onToggleSun: () -> Unit,
     onToggleMoon: () -> Unit,
     onToggleMw: () -> Unit,
+    onToggleDome: () -> Unit,
     onOpenGuide: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -366,6 +377,7 @@ private fun SkyArTopHud(
             ArLayerPill("SUN", showSun, ArAmber, onToggleSun)
             ArLayerPill("MOON", showMoon, Color(0xFFE5E7EB), onToggleMoon)
             ArLayerPill("MW", showMw, Color(0xFF818CF8), onToggleMw)
+            ArLayerPill("DOME", showDome, ArGreen, onToggleDome)
         }
     }
 }
@@ -400,6 +412,8 @@ private fun ArLayerPill(label: String, active: Boolean, tint: Color, onClick: ()
 private fun SkyArBottomDock(
     orientation: ArOrientationState,
     scrubOffsetHours: Float,
+    moonScaleMode: MoonScaleMode,
+    onSelectMoonScale: (MoonScaleMode) -> Unit,
     calibrateMode: Boolean,
     calTarget: ArCalTarget,
     fineOffsetDeg: Float,
@@ -511,6 +525,40 @@ private fun SkyArBottomDock(
                 }
             }
         } else {
+            // 3-way Moon Scale Toggle: REAL 0.52° | 2.5× VIEW | GUIDE
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("MOON", fontFamily = GeistMono, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = ArMuted, maxLines = 1)
+                MoonScaleMode.entries.forEach { sm ->
+                    val sel = sm == moonScaleMode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (sel) Color(0x28E8EDF6) else Color(0xFF17181B))
+                            .border(1.dp, if (sel) Color(0xFFE8EDF6) else ArBorder, CircleShape)
+                            .bouncyClick(pressedScale = 0.94f) { onSelectMoonScale(sm) }
+                            .padding(vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = sm.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(
+                                fontFamily = GeistMono,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sel) Color(0xFFE8EDF6) else ArMuted,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

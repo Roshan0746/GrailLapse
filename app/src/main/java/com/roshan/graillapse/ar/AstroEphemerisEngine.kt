@@ -17,6 +17,20 @@ data class SkyCoord(
     val timeMs: Long = 0L
 )
 
+data class GalacticRibbonPoint(
+    val galacticLonDeg: Float,
+    val center: SkyCoord,
+    val northEdge: SkyCoord,
+    val southEdge: SkyCoord,
+    val halfWidthDeg: Float
+)
+
+data class HorizonCrossing(
+    val label: String,
+    val azDeg: Float,
+    val timeStr: String
+)
+
 data class BrightStarPos(
     val name: String,
     val azDeg: Float,
@@ -29,12 +43,23 @@ data class SkyArScene(
     val locationLabel: String,
     val sunNow: SkyCoord,
     val sunPath24h: List<SkyCoord>,
+    val sunCrossings: List<HorizonCrossing>,
     val moonNow: SkyCoord,
     val moonPath24h: List<SkyCoord>,
+    val moonCrossings: List<HorizonCrossing>,
     val moonIllum: Float,
     val moonPhaseAngleDeg: Float,
+    val moonAngularDiamDeg: Float,
+    val moonDistKm: Float,
     val galacticCore: SkyCoord,
     val galacticPlane: List<SkyCoord>,
+    val galacticRibbon: List<GalacticRibbonPoint>,
+    val galacticCorePath24h: List<SkyCoord>,
+    val galacticCoreCrossings: List<HorizonCrossing>,
+    val decCircles: Map<Int, List<SkyCoord>>,
+    val raMeridians: Map<Int, List<SkyCoord>>,
+    val northCelestialPole: SkyCoord,
+    val southCelestialPole: SkyCoord,
     val brightStars: List<BrightStarPos>,
     val sunsetTimeStr: String,
     val blueHourStr: String,
@@ -74,6 +99,7 @@ object AstroEphemerisEngine {
     private const val DEFAULT_LON = 72.8697
     private const val DEFAULT_LABEL = "MUMBAI"
     private const val EARTH_RADIUS_KM = 6378.14
+    private const val MOON_RADIUS_KM = 1737.4
 
     private val BRIGHT_STARS = listOf(
         StarCatalogEntry("Polaris", 2.530301, 89.26411, 0xFFFFF4D6),
@@ -101,55 +127,120 @@ object AstroEphemerisEngine {
     fun computeScene(context: Context, timeMs: Long): SkyArScene {
         val (latDeg, lonDeg, locLabel) = readObserver(context)
         val sunNow = sunAltAz(timeMs, latDeg, lonDeg)
-        val (moonNow, moonIllum, moonPhase) = moonAltAzAndPhase(timeMs, latDeg, lonDeg)
+        val moonSample = moonFullSample(timeMs, latDeg, lonDeg)
 
-        val sunPath = ArrayList<SkyCoord>(49)
-        val moonPath = ArrayList<SkyCoord>(49)
-        val fmtHour = SimpleDateFormat("HH:mm", Locale.US)
+        val fmtHour12 = SimpleDateFormat("h:mm a", Locale.US)
+        val fmtHour24 = SimpleDateFormat("HH:mm", Locale.US)
+
+        // 1) Sun & Moon sampled every 10 minutes across 24h (145 pts)
+        val sunPath = ArrayList<SkyCoord>(145)
+        val moonPath = ArrayList<SkyCoord>(145)
+        val sunCrossings = ArrayList<HorizonCrossing>(2)
+        val moonCrossings = ArrayList<HorizonCrossing>(2)
 
         var sunsetMs = 0L
         var blueHourMs = 0L
         var moonriseMs = 0L
-        var mwPeakMs = timeMs
-        var bestMwAlt = -999f
 
         val startDayMs = timeMs - 12L * 3600_000L
-        var prevSunAlt = sunAltAz(startDayMs, latDeg, lonDeg).altDeg
-        var prevMoonAlt = moonAltAzAndPhase(startDayMs, latDeg, lonDeg).first.altDeg
+        var prevSun = sunAltAz(startDayMs, latDeg, lonDeg)
+        var prevMoon = moonFullSample(startDayMs, latDeg, lonDeg).coord
 
-        for (step in 0..48) {
-            val t = startDayMs + step * 30L * 60_000L
-            val label = if (step % 2 == 0) fmtHour.format(Date(t)) else ""
+        for (step in 0..144) {
+            val t = startDayMs + step * 10L * 60_000L
+            val label = if (step % 6 == 0) fmtHour12.format(Date(t)).lowercase(Locale.US) else ""
             val s = sunAltAz(t, latDeg, lonDeg).copy(label = label, timeMs = t)
-            val m = moonAltAzAndPhase(t, latDeg, lonDeg).first.copy(label = label, timeMs = t)
+            val m = moonFullSample(t, latDeg, lonDeg).coord.copy(label = label, timeMs = t)
             sunPath.add(s)
             moonPath.add(m)
 
-            // Refine twilight/rise crossings with linear interpolation for sub-minute accuracy
-            if (sunsetMs == 0L && prevSunAlt >= -0.833f && s.altDeg < -0.833f) {
-                val frac = ((prevSunAlt - (-0.833f)) / (prevSunAlt - s.altDeg).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
-                sunsetMs = t - ((1f - frac) * 30L * 60_000L).toLong()
+            if (step > 0) {
+                val sunThresh = -0.833f
+                if (prevSun.altDeg < sunThresh && s.altDeg >= sunThresh) {
+                    val f = ((sunThresh - prevSun.altDeg) / (s.altDeg - prevSun.altDeg).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                    val tc = t - ((1f - f) * 10L * 60_000L).toLong()
+                    val az = lerpAz(prevSun.azDeg, s.azDeg, f)
+                    if (sunCrossings.none { it.label == "RISE" }) {
+                        sunCrossings.add(HorizonCrossing("RISE", az, fmtHour24.format(Date(tc))))
+                    }
+                }
+                if (prevSun.altDeg >= sunThresh && s.altDeg < sunThresh) {
+                    val f = ((prevSun.altDeg - sunThresh) / (prevSun.altDeg - s.altDeg).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                    val tc = t - ((1f - f) * 10L * 60_000L).toLong()
+                    val az = lerpAz(prevSun.azDeg, s.azDeg, f)
+                    if (sunsetMs == 0L) sunsetMs = tc
+                    if (sunCrossings.none { it.label == "SET" }) {
+                        sunCrossings.add(HorizonCrossing("SET", az, fmtHour24.format(Date(tc))))
+                    }
+                }
+                if (blueHourMs == 0L && prevSun.altDeg >= -4.0f && s.altDeg < -4.0f) {
+                    val f = ((prevSun.altDeg - (-4.0f)) / (prevSun.altDeg - s.altDeg).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                    blueHourMs = t - ((1f - f) * 10L * 60_000L).toLong()
+                }
+                if (prevMoon.altDeg < 0f && m.altDeg >= 0f) {
+                    val f = ((-prevMoon.altDeg) / (m.altDeg - prevMoon.altDeg).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                    val tc = t - ((1f - f) * 10L * 60_000L).toLong()
+                    val az = lerpAz(prevMoon.azDeg, m.azDeg, f)
+                    if (moonriseMs == 0L) moonriseMs = tc
+                    if (moonCrossings.none { it.label == "RISE" }) {
+                        moonCrossings.add(HorizonCrossing("RISE", az, fmtHour24.format(Date(tc))))
+                    }
+                }
+                if (prevMoon.altDeg >= 0f && m.altDeg < 0f) {
+                    val f = ((prevMoon.altDeg) / (prevMoon.altDeg - m.altDeg).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                    val tc = t - ((1f - f) * 10L * 60_000L).toLong()
+                    val az = lerpAz(prevMoon.azDeg, m.azDeg, f)
+                    if (moonCrossings.none { it.label == "SET" }) {
+                        moonCrossings.add(HorizonCrossing("SET", az, fmtHour24.format(Date(tc))))
+                    }
+                }
             }
-            if (blueHourMs == 0L && prevSunAlt >= -4.0f && s.altDeg < -4.0f) {
-                val frac = ((prevSunAlt - (-4.0f)) / (prevSunAlt - s.altDeg).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
-                blueHourMs = t - ((1f - frac) * 30L * 60_000L).toLong()
-            }
-            if (moonriseMs == 0L && prevMoonAlt < 0.0f && m.altDeg >= 0.0f) {
-                val frac = ((-prevMoonAlt) / (m.altDeg - prevMoonAlt).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
-                moonriseMs = t - ((1f - frac) * 30L * 60_000L).toLong()
-            }
+            prevSun = s
+            prevMoon = m
+        }
 
-            val gc = galacticCoreAltAz(t, latDeg, lonDeg)
+        // 2) Sidereal Galactic Core (Sgr A*) 24h path sampled every 15 minutes (97 pts)
+        val corePath = ArrayList<SkyCoord>(97)
+        val coreCrossings = ArrayList<HorizonCrossing>(2)
+        var mwPeakMs = timeMs
+        var bestMwAlt = -999f
+        var prevGc = galacticCoreAltAz(startDayMs, latDeg, lonDeg)
+
+        for (step in 0..96) {
+            val t = startDayMs + step * 15L * 60_000L
+            val label = if (step % 4 == 0) fmtHour12.format(Date(t)).lowercase(Locale.US) else ""
+            val gc = galacticCoreAltAz(t, latDeg, lonDeg).copy(label = label, timeMs = t)
+            corePath.add(gc)
             if (gc.altDeg > bestMwAlt) {
                 bestMwAlt = gc.altDeg
                 mwPeakMs = t
             }
-            prevSunAlt = s.altDeg
-            prevMoonAlt = m.altDeg
+            if (step > 0) {
+                if (prevGc.altDeg < 0f && gc.altDeg >= 0f && coreCrossings.none { it.label == "MW↑" }) {
+                    val f = ((-prevGc.altDeg) / (gc.altDeg - prevGc.altDeg).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                    val tc = t - ((1f - f) * 15L * 60_000L).toLong()
+                    coreCrossings.add(HorizonCrossing("MW↑", lerpAz(prevGc.azDeg, gc.azDeg, f), fmtHour24.format(Date(tc))))
+                }
+                if (prevGc.altDeg >= 0f && gc.altDeg < 0f && coreCrossings.none { it.label == "MW↓" }) {
+                    val f = (prevGc.altDeg / (prevGc.altDeg - gc.altDeg).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                    val tc = t - ((1f - f) * 15L * 60_000L).toLong()
+                    coreCrossings.add(HorizonCrossing("MW↓", lerpAz(prevGc.azDeg, gc.azDeg, f), fmtHour24.format(Date(tc))))
+                }
+            }
+            prevGc = gc
         }
 
+        // 3) True J2000 Galactic Plane & Ribbon swept every 5° (73 pts)
+        val ribbon = galacticRibbonAltAz(timeMs, latDeg, lonDeg)
+        val plane = ribbon.map { it.center }
         val core = galacticCoreAltAz(timeMs, latDeg, lonDeg).copy(label = "MW CORE", timeMs = timeMs)
-        val plane = galacticPlaneAltAz(timeMs, latDeg, lonDeg)
+
+        // 4) Real Celestial Equatorial Grid (Dec -60..+60, RA every 2h, NCP/SCP)
+        val decCircles = buildDecCircles(timeMs, latDeg, lonDeg)
+        val raMeridians = buildRaMeridians(timeMs, latDeg, lonDeg)
+        val (ncpAz, ncpAlt) = raDecToAltAz(0.0, 90.0, timeMs, latDeg, lonDeg, applyRefraction = false)
+        val (scpAz, scpAlt) = raDecToAltAz(0.0, -90.0, timeMs, latDeg, lonDeg, applyRefraction = false)
+
         val stars = BRIGHT_STARS.map { star ->
             val (raDate, decDate) = precessJ2000ToDate(star.raHours * 15.0, star.decDeg, timeMs)
             val (az, alt) = raDecToAltAz(raDate, decDate, timeMs, latDeg, lonDeg, applyRefraction = true)
@@ -161,19 +252,43 @@ object AstroEphemerisEngine {
             locationLabel = locLabel,
             sunNow = sunNow.copy(label = "SUN", timeMs = timeMs),
             sunPath24h = sunPath,
-            moonNow = moonNow.copy(label = "MOON", timeMs = timeMs),
+            sunCrossings = sunCrossings,
+            moonNow = moonSample.coord.copy(label = "MOON", timeMs = timeMs),
             moonPath24h = moonPath,
-            moonIllum = moonIllum,
-            moonPhaseAngleDeg = moonPhase,
+            moonCrossings = moonCrossings,
+            moonIllum = moonSample.illum,
+            moonPhaseAngleDeg = moonSample.elongDeg,
+            moonAngularDiamDeg = moonSample.angularDiamDeg,
+            moonDistKm = moonSample.distKm,
             galacticCore = core,
             galacticPlane = plane,
+            galacticRibbon = ribbon,
+            galacticCorePath24h = corePath,
+            galacticCoreCrossings = coreCrossings,
+            decCircles = decCircles,
+            raMeridians = raMeridians,
+            northCelestialPole = SkyCoord(ncpAz, ncpAlt, "NCP"),
+            southCelestialPole = SkyCoord(scpAz, scpAlt, "SCP"),
             brightStars = stars,
-            sunsetTimeStr = if (sunsetMs > 0L) fmtHour.format(Date(sunsetMs)) else "--:--",
-            blueHourStr = if (blueHourMs > 0L) fmtHour.format(Date(blueHourMs)) else "--:--",
-            moonriseStr = if (moonriseMs > 0L) fmtHour.format(Date(moonriseMs)) else "--:--",
-            mwPeakStr = fmtHour.format(Date(mwPeakMs))
+            sunsetTimeStr = if (sunsetMs > 0L) fmtHour24.format(Date(sunsetMs)) else "--:--",
+            blueHourStr = if (blueHourMs > 0L) fmtHour24.format(Date(blueHourMs)) else "--:--",
+            moonriseStr = if (moonriseMs > 0L) fmtHour24.format(Date(moonriseMs)) else "--:--",
+            mwPeakStr = fmtHour24.format(Date(mwPeakMs))
         )
     }
+
+    private fun lerpAz(a: Float, b: Float, t: Float): Float {
+        val diff = ((b - a + 540f) % 360f) - 180f
+        return ((a + diff * t) % 360f + 360f) % 360f
+    }
+
+    private data class MoonSample(
+        val coord: SkyCoord,
+        val illum: Float,
+        val elongDeg: Float,
+        val angularDiamDeg: Float,
+        val distKm: Float
+    )
 
     private fun wrap360(deg: Double): Double = ((deg % 360.0) + 360.0) % 360.0
 
@@ -399,34 +514,103 @@ object AstroEphemerisEngine {
         val rSunKm = sunDistAu * 149_597_870.7
         val phaseAngle = atan2(rSunKm * sin(psiRad), distKm - rSunKm * cos(psiRad))
         val illum = ((1.0 + cos(phaseAngle)) * 0.5).toFloat().coerceIn(0f, 1f)
-        return Triple(SkyCoord(az, finalAlt.toFloat()), illum, elongDeg.toFloat())
+        // True apparent lunar angular diameter (~0.49° apogee .. ~0.56° perigee)
+        val angularDiamDeg = Math.toDegrees(2.0 * kotlin.math.atan(MOON_RADIUS_KM / distKm)).toFloat()
+        return MoonSample(
+            coord = SkyCoord(az, finalAlt.toFloat()),
+            illum = illum,
+            elongDeg = elongDeg.toFloat(),
+            angularDiamDeg = angularDiamDeg,
+            distKm = distKm.toFloat()
+        )
     }
 
     private fun galacticCoreAltAz(timeMs: Long, latDeg: Double, lonDeg: Double): SkyCoord {
-        // Sgr A* J2000: RA = 17h 45m 40.04s (266.4168°), Dec = -29° 00' 28.1" (-29.0078°)
+        // Sgr A* J2000: RA = 17h 45m 40.04s (266.41683°), Dec = -29° 00' 28.1" (-29.00781°)
         val (raDate, decDate) = precessJ2000ToDate(266.41683, -29.00781, timeMs)
         val (az, alt) = raDecToAltAz(raDate, decDate, timeMs, latDeg, lonDeg, applyRefraction = true)
         return SkyCoord(az, alt)
     }
 
-    private fun galacticPlaneAltAz(timeMs: Long, latDeg: Double, lonDeg: Double): List<SkyCoord> {
-        // IAU J2000 Galactic North Pole: alphaGP = 192.85948°, deltaGP = 27.12825°, lNCP = 122.93192°
+    private fun galacticToEquatorialJ2000(lDeg: Double, bDeg: Double): Pair<Double, Double> {
+        // IAU J2000 Galactic North Pole: alphaGP = 192.85948°, deltaGP = +27.12825°, lNCP = 122.93192°
         val alphaGp = Math.toRadians(192.85948)
         val deltaGp = Math.toRadians(27.12825)
         val lNcp = Math.toRadians(122.93192)
-        val pts = ArrayList<SkyCoord>(25)
+        val l = Math.toRadians(lDeg)
+        val b = Math.toRadians(bDeg)
 
-        for (lDeg in 0..360 step 15) {
-            val l = Math.toRadians(lDeg.toDouble())
-            val sinDec = (cos(deltaGp) * cos(lNcp - l)).coerceIn(-1.0, 1.0)
-            val dec2000 = Math.toDegrees(asin(sinDec))
-            val y = sin(lNcp - l)
-            val x = -sin(deltaGp) * cos(lNcp - l)
-            val ra2000 = wrap360(Math.toDegrees(alphaGp + atan2(y, x)))
-            val (raDate, decDate) = precessJ2000ToDate(ra2000, dec2000, timeMs)
-            val (az, alt) = raDecToAltAz(raDate, decDate, timeMs, latDeg, lonDeg, applyRefraction = true)
-            pts.add(SkyCoord(az, alt))
+        val sinDec = (sin(b) * sin(deltaGp) + cos(b) * cos(deltaGp) * cos(lNcp - l)).coerceIn(-1.0, 1.0)
+        val dec2000 = Math.toDegrees(asin(sinDec))
+        val y = cos(b) * sin(lNcp - l)
+        val x = sin(b) * cos(deltaGp) - cos(b) * sin(deltaGp) * cos(lNcp - l)
+        val ra2000 = wrap360(Math.toDegrees(alphaGp + atan2(y, x)))
+        return ra2000 to dec2000
+    }
+
+    private fun galacticRibbonHalfWidthDeg(lDeg: Float): Float {
+        // Distance from Galactic Center (l = 0° / 360°)
+        val distFromCore = kotlin.math.abs(((lDeg + 180f) % 360f) - 180f)
+        return when {
+            distFromCore <= 20f -> 12f - (distFromCore / 20f) * 2.5f // Core Bulge ±9.5°..±12°
+            distFromCore <= 140f -> 9.0f - ((distFromCore - 20f) / 120f) * 2.2f // Side arms ±6.8°..±9°
+            else -> 6.0f // Outer anticenter band
+        }
+    }
+
+    private fun galacticRibbonAltAz(timeMs: Long, latDeg: Double, lonDeg: Double): List<GalacticRibbonPoint> {
+        val pts = ArrayList<GalacticRibbonPoint>(73)
+        for (lDeg in 0..360 step 5) {
+            val l = lDeg.toDouble()
+            val hw = galacticRibbonHalfWidthDeg(lDeg.toFloat())
+            val (cRa0, cDec0) = galacticToEquatorialJ2000(l, 0.0)
+            val (cRa, cDec) = precessJ2000ToDate(cRa0, cDec0, timeMs)
+            val (cAz, cAlt) = raDecToAltAz(cRa, cDec, timeMs, latDeg, lonDeg, applyRefraction = true)
+
+            val (nRa0, nDec0) = galacticToEquatorialJ2000(l, hw.toDouble())
+            val (nRa, nDec) = precessJ2000ToDate(nRa0, nDec0, timeMs)
+            val (nAz, nAlt) = raDecToAltAz(nRa, nDec, timeMs, latDeg, lonDeg, applyRefraction = true)
+
+            val (sRa0, sDec0) = galacticToEquatorialJ2000(l, -hw.toDouble())
+            val (sRa, sDec) = precessJ2000ToDate(sRa0, sDec0, timeMs)
+            val (sAz, sAlt) = raDecToAltAz(sRa, sDec, timeMs, latDeg, lonDeg, applyRefraction = true)
+
+            pts.add(
+                GalacticRibbonPoint(
+                    galacticLonDeg = lDeg.toFloat(),
+                    center = SkyCoord(cAz, cAlt),
+                    northEdge = SkyCoord(nAz, nAlt),
+                    southEdge = SkyCoord(sAz, sAlt),
+                    halfWidthDeg = hw
+                )
+            )
         }
         return pts
+    }
+
+    private fun buildDecCircles(timeMs: Long, latDeg: Double, lonDeg: Double): Map<Int, List<SkyCoord>> {
+        val map = LinkedHashMap<Int, List<SkyCoord>>(5)
+        for (dec in listOf(-60, -30, 0, 30, 60)) {
+            val list = ArrayList<SkyCoord>(73)
+            for (ra in 0..360 step 5) {
+                val (az, alt) = raDecToAltAz(ra.toDouble(), dec.toDouble(), timeMs, latDeg, lonDeg, applyRefraction = false)
+                list.add(SkyCoord(az, alt))
+            }
+            map[dec] = list
+        }
+        return map
+    }
+
+    private fun buildRaMeridians(timeMs: Long, latDeg: Double, lonDeg: Double): Map<Int, List<SkyCoord>> {
+        val map = LinkedHashMap<Int, List<SkyCoord>>(12)
+        for (raH in 0 until 24 step 2) {
+            val list = ArrayList<SkyCoord>(37)
+            for (dec in -85..85 step 5) {
+                val (az, alt) = raDecToAltAz(raH * 15.0, dec.toDouble(), timeMs, latDeg, lonDeg, applyRefraction = false)
+                list.add(SkyCoord(az, alt))
+            }
+            map[raH] = list
+        }
+        return map
     }
 }

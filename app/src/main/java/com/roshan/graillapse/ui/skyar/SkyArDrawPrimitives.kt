@@ -1,0 +1,226 @@
+package com.roshan.graillapse.ui.skyar
+
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.roshan.graillapse.ar.CameraBasis3D
+import com.roshan.graillapse.ar.SkyArProjection
+import com.roshan.graillapse.ar.SkyCoord
+import com.roshan.graillapse.ui.theme.GeistMono
+
+enum class MoonScaleMode(val label: String, val multiplier: Float) {
+    REAL("REAL 0.52°", 1.0f),
+    VIEW("2.5× VIEW", 2.5f),
+    GUIDE("GUIDE", 4.5f)
+}
+
+/**
+ * Draws a 3D spherical polyline with true near-plane frustum clipping (z_cam > 0.08f).
+ * Optionally styles above-horizon and below-horizon segments differently.
+ */
+internal fun DrawScope.drawClippedSkyCurve(
+    coords: List<SkyCoord>,
+    basis: CameraBasis3D,
+    aboveColor: Color,
+    aboveStrokePx: Float,
+    belowColor: Color = aboveColor.copy(alpha = aboveColor.alpha * 0.42f),
+    belowStrokePx: Float = aboveStrokePx * 0.8f,
+    splitByHorizon: Boolean = false,
+    dashedAbove: Boolean = false,
+    dashedBelow: Boolean = true
+) {
+    if (coords.size < 2) return
+    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
+    val abovePath = Path()
+    val belowPath = Path()
+    var prevCam = SkyArProjection.worldToCamera(
+        SkyArProjection.altAzToWorld(coords[0].azDeg, coords[0].altDeg),
+        basis
+    )
+
+    for (i in 1 until coords.size) {
+        val c = coords[i]
+        val curCam = SkyArProjection.worldToCamera(
+            SkyArProjection.altAzToWorld(c.azDeg, c.altDeg),
+            basis
+        )
+        val seg = SkyArProjection.clipAndProjectSegment(prevCam, curCam, basis)
+        if (seg != null) {
+            val isAbove = !splitByHorizon || (coords[i - 1].altDeg >= 0f || c.altDeg >= 0f)
+            val target = if (isAbove) abovePath else belowPath
+            target.moveTo(seg.first.x, seg.first.y)
+            target.lineTo(seg.second.x, seg.second.y)
+        }
+        prevCam = curCam
+    }
+
+    drawPath(
+        path = abovePath,
+        color = aboveColor,
+        style = Stroke(
+            width = aboveStrokePx,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+            pathEffect = if (dashedAbove) dashEffect else null
+        )
+    )
+    if (splitByHorizon) {
+        drawPath(
+            path = belowPath,
+            color = belowColor,
+            style = Stroke(
+                width = belowStrokePx,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+                pathEffect = if (dashedBelow) dashEffect else null
+            )
+        )
+    }
+}
+
+/**
+ * Draws tabular GeistMono text with a dark halo stroke so labels stay crisp over bright skies.
+ */
+internal fun DrawScope.drawHaloText(
+    measurer: TextMeasurer,
+    text: String,
+    center: Offset,
+    textColor: Color,
+    fontSizeSp: Float = 9.5f,
+    bold: Boolean = true
+) {
+    val fillRes = measurer.measure(
+        text = text,
+        style = TextStyle(
+            fontFamily = GeistMono,
+            fontSize = fontSizeSp.sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+            color = textColor,
+            fontFeatureSettings = "tnum"
+        )
+    )
+    val haloRes = measurer.measure(
+        text = text,
+        style = TextStyle(
+            fontFamily = GeistMono,
+            fontSize = fontSizeSp.sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+            color = Color(0xCC06070A),
+            drawStyle = Stroke(width = 3.2.dp.toPx(), join = StrokeJoin.Round),
+            fontFeatureSettings = "tnum"
+        )
+    )
+    val tl = Offset(center.x - fillRes.size.width * 0.5f, center.y - fillRes.size.height * 0.5f)
+    drawText(haloRes, topLeft = tl)
+    drawText(fillRes, topLeft = tl)
+}
+
+internal fun DrawScope.drawFrostedPillTag(
+    measurer: TextMeasurer,
+    text: String,
+    center: Offset,
+    textColor: Color,
+    bgColor: Color = Color(0xB80E1015),
+    borderColor: Color = Color.White.copy(alpha = 0.20f),
+    fontSizeSp: Float = 8.5f
+) {
+    val res = measurer.measure(
+        text = text,
+        style = TextStyle(
+            fontFamily = GeistMono,
+            fontSize = fontSizeSp.sp,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            fontFeatureSettings = "tnum"
+        )
+    )
+    val padX = 6.dp.toPx()
+    val padY = 2.5.dp.toPx()
+    val boxW = res.size.width + padX * 2f
+    val boxH = res.size.height + padY * 2f
+    val tl = Offset(center.x - boxW * 0.5f, center.y - boxH * 0.5f)
+    val r = CornerRadius(boxH * 0.5f)
+    drawRoundRect(color = bgColor, topLeft = tl, size = Size(boxW, boxH), cornerRadius = r)
+    drawRoundRect(color = borderColor, topLeft = tl, size = Size(boxW, boxH), cornerRadius = r, style = Stroke(1.dp.toPx()))
+    drawText(textLayoutResult = res, topLeft = Offset(tl.x + padX, tl.y + padY))
+}
+
+internal fun DrawScope.drawFrostedCircleBadge(
+    measurer: TextMeasurer,
+    primaryText: String,
+    secondaryText: String?,
+    center: Offset,
+    radiusPx: Float,
+    borderColor: Color,
+    bgColor: Color = Color(0xBA0D0F14),
+    textColor: Color = Color.White
+) {
+    drawCircle(color = bgColor, radius = radiusPx, center = center)
+    drawCircle(color = borderColor, radius = radiusPx, center = center, style = Stroke(1.2.dp.toPx()))
+    if (secondaryText != null) {
+        val pRes = measurer.measure(
+            text = primaryText,
+            style = TextStyle(
+                fontFamily = GeistMono,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = textColor,
+                fontFeatureSettings = "tnum"
+            )
+        )
+        val sRes = measurer.measure(
+            text = secondaryText,
+            style = TextStyle(
+                fontFamily = GeistMono,
+                fontSize = 7.sp,
+                fontWeight = FontWeight.Medium,
+                color = textColor.copy(alpha = 0.72f),
+                fontFeatureSettings = "tnum"
+            )
+        )
+        drawText(pRes, topLeft = Offset(center.x - pRes.size.width * 0.5f, center.y - pRes.size.height * 0.85f))
+        drawText(sRes, topLeft = Offset(center.x - sRes.size.width * 0.5f, center.y + 1.dp.toPx()))
+    } else {
+        val res = measurer.measure(
+            text = primaryText,
+            style = TextStyle(
+                fontFamily = GeistMono,
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor.copy(alpha = 0.82f),
+                fontFeatureSettings = "tnum"
+            )
+        )
+        drawText(res, topLeft = Offset(center.x - res.size.width * 0.5f, center.y - res.size.height * 0.5f))
+    }
+}
+
+internal fun DrawScope.drawDashedRing(
+    center: Offset,
+    radiusPx: Float,
+    color: Color,
+    strokePx: Float
+) {
+    drawCircle(
+        color = color,
+        radius = radiusPx,
+        center = center,
+        style = Stroke(
+            width = strokePx,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+        )
+    )
+}
